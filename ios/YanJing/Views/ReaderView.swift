@@ -11,6 +11,10 @@ struct ReaderView: View {
                         Text(model.chapterTitle(book: model.readerBook, chapter: model.readerChapter)).font(.title.weight(.medium)).fontDesign(.serif).id("chapterTop")
                         Text(model.versionTitle(model.version)).font(.subheadline).foregroundStyle(.tint)
                         Text(model.version.credit).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                        if let peer = model.parallelVersion {
+                            Text(model.versionTitle(peer)).font(.subheadline).foregroundStyle(.tint)
+                            Text(peer.credit).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                        }
                     }.padding(.vertical, 16)
                 }
                 if model.loading { ProgressView(model.text("loading")) }
@@ -20,13 +24,30 @@ struct ReaderView: View {
                 }
                 Section {
                     ForEach(model.readerVerses) { verse in
-                        Button { model.selection = SavedPassage(versionID: model.version.id, verse: verse, date: .now) } label: {
-                            HStack(alignment: .firstTextBaseline, spacing: 16) {
-                                Text(String(verse.key.verse)).font(.caption.monospacedDigit()).foregroundStyle(.tint).frame(minWidth: 22)
-                                PassageText(verse: verse, version: model.version).foregroundStyle(.primary)
-                                if model.isSaved(verse, model.version) { Image(systemName: "bookmark.fill").font(.caption).foregroundStyle(.tint).accessibilityLabel(model.text("saved")) }
+                        let highlighted = model.readerHighlight == verse.key
+                        Button {
+                            if !highlighted { model.clearHighlight() }
+                            model.selection = SavedPassage(versionID: model.version.id, verse: verse, date: .now)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 10) {
+                                HStack(alignment: .firstTextBaseline, spacing: 16) {
+                                    Text(String(verse.key.verse)).font(.caption.monospacedDigit()).foregroundStyle(.tint).frame(minWidth: 22)
+                                    PassageText(verse: verse, version: model.version).foregroundStyle(.primary)
+                                    if model.isSaved(verse, model.version) { Image(systemName: "bookmark.fill").font(.caption).foregroundStyle(.tint).accessibilityLabel(model.text("saved")) }
+                                }
+                                if let target = model.parallelVersion, let alignment = model.parallel {
+                                    let matches = alignment[verse.key, default: []]
+                                    if matches.isEmpty { Text(model.text("parallel.missing")).font(.footnote).foregroundStyle(.secondary) }
+                                    ForEach(matches) { match in
+                                        Text(model.reference(match.key)).font(.caption).foregroundStyle(.tint)
+                                        PassageText(verse: match, version: target).foregroundStyle(.primary)
+                                            .accessibilityIdentifier("reader.parallel.\(match.id)")
+                                    }
+                                }
                             }.padding(.vertical, 10)
                         }.buttonStyle(.plain).id(verse.id)
+                            .accessibilityIdentifier(highlighted ? "reader.highlight" : "reader.verse.\(verse.id)")
+                            .listRowBackground(highlighted ? Color.accentColor.opacity(0.16) : Color.clear)
                     }
                 }
                 Section { Text(model.text("reader.hint")).font(.footnote).foregroundStyle(.secondary) }
@@ -43,13 +64,31 @@ struct ReaderView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(model.text("reader.next"), systemImage: "chevron.right") { model.read(book: model.readerBook, chapter: model.readerChapter + 1) }.disabled(model.loading || model.readerChapter >= (model.chapterCounts[model.readerBook] ?? 1)).accessibilityIdentifier("reader.next")
                 }
+                if !model.version.isClassical {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Menu {
+                            Picker(model.text("parallel.version"), selection: Binding(get: { model.parallelVersion }, set: { model.chooseParallel($0) })) {
+                                Text(model.text("parallel.off")).tag(nil as TextVersion?)
+                                ForEach(TextVersion.all.filter { $0.group == model.version.group && $0 != model.version }) { peer in
+                                    Text(model.versionTitle(peer)).tag(Optional(peer))
+                                }
+                            }
+                        } label: { Image(systemName: "rectangle.split.2x1") }
+                            .accessibilityLabel(model.text("parallel.version")).accessibilityIdentifier("reader.parallel")
+                    }
+                }
             }
-            .onChange(of: model.readerVerses) { _, _ in proxy.scrollTo("chapterTop", anchor: .top) }
+            .task(id: model.readerJump) {
+                await Task.yield()
+                guard !Task.isCancelled, !model.loading, !model.readerVerses.isEmpty else { return }
+                if let target = model.readerHighlight, model.readerVerses.contains(where: { $0.key == target }) {
+                    withAnimation { proxy.scrollTo(target.encoded, anchor: .center) }
+                } else { proxy.scrollTo("chapterTop", anchor: .top) }
+            }
             .sheet(isPresented: $picker) { ChapterPicker() }
         }
     }
 }
-
 struct ChapterPicker: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -73,22 +112,5 @@ struct ChapterPicker: View {
                 .onAppear { book = model.readerBook }
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button(model.text("cancel")) { dismiss() } } }
         }
-    }
-}
-
-struct SavedView: View {
-    @EnvironmentObject private var model: AppModel
-    var body: some View {
-        Group {
-            if model.saved.isEmpty { ContentUnavailableView(model.text("saved.empty"), systemImage: "bookmark", description: Text(model.text("saved.hint"))) }
-            else {
-                List {
-                    ForEach(model.saved) { passage in
-                        PassageRow(verse: passage.verse, version: TextVersion.find(passage.versionID))
-                            .swipeActions { Button(model.text("save.remove"), role: .destructive) { model.toggleSave(passage.verse, TextVersion.find(passage.versionID)) } }
-                    }
-                }.listStyle(.insetGrouped)
-            }
-        }.navigationTitle(model.text("tab.saved"))
     }
 }

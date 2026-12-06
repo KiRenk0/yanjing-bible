@@ -6,10 +6,15 @@ import org.yanjing.app.core.*
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
-data class SavedVerse(val version: BibleVersion, val verse: Verse) {
+data class SavedVerse(
+    val version: BibleVersion, val verse: Verse, val note: String = "", val tags: List<String> = emptyList(),
+    val savedAt: Long = 0, val updatedAt: Long = savedAt, val noteUpdatedAt: Long? = null
+) {
     val id: String get() = "${version.id}/${verse.key.encoded}"
+    internal val effectiveNoteUpdatedAt get() = noteUpdatedAt ?: updatedAt
 }
 
 class BibleRepository(context: Context) {
@@ -31,13 +36,83 @@ class BibleRepository(context: Context) {
             val fields=line.split('\t'); requireNotNull(VerseKey.decode(fields[0])) to fields[1].split('|').mapNotNull(VerseKey::decode)
         }.toMap() }
     }
+    private val latinByCanonical by lazy {
+        latinMappings.entries.flatMap { (latin, keys) -> keys.map { it to latin } }.groupBy({ it.first }, { it.second })
+    }
+
+    fun canonicalKeys(version: BibleVersion, key: VerseKey): List<VerseKey> =
+        if (version == BibleVersion.VULGATE) latinMappings[key].orEmpty() else VerseMappings.canonical(version, key)
+
+    fun displayKeys(version: BibleVersion, canonical: VerseKey): List<VerseKey> =
+        if (version == BibleVersion.VULGATE) latinByCanonical[canonical].orEmpty()
+        else listOf(VerseMappings.resolve(version, canonical))
+
+    fun preferredVersion(scripture: Scripture, fallback: BibleVersion): BibleVersion =
+        BibleVersion.entries.firstOrNull { it.id == setting("version-${scripture.name}", fallback.id) && it.scripture == scripture } ?: fallback
+
+    fun searchVersions(): List<BibleVersion> = listOf(preferredVersion(Scripture.BIBLE, BibleVersion.CUVS),
+        preferredVersion(Scripture.QURAN, BibleVersion.QURAN_ZH)) + BibleVersion.entries.filter { it.isClassical }
+
     suspend fun load(version: BibleVersion): SearchEngine = withContext(Dispatchers.IO) {
         val verses = assets.open("bibles/${version.id}.tsv").bufferedReader().useLines { lines ->
-            lines.filter { it.isNotBlank() && !it.startsWith('#') }.map(::parse).map { verse ->
+            lines.onEach { ensureActive() }.filter { it.isNotBlank() && !it.startsWith('#') }.map(::parse).map { verse ->
                 if(version==BibleVersion.VULGATE) verse.copy(canonicalKeys=latinMappings[verse.key].orEmpty()) else verse
             }.toList()
         }
-        SearchEngine(verses, normalizer, version)
+        SearchEngine(verses, normalizer, version, checkpoint = { ensureActive() })
+    }
+
+    suspend fun textMatches(version: BibleVersion, raw: String, modes: Set<SearchMode>, limit: Int): List<SearchHit> = withContext(Dispatchers.IO) {
+        streamTextMatches(raw, normalizer, version, modes, limit, resolve = { displayKeys(version, it) }) { visit ->
+            assets.open("bibles/${version.id}.tsv").bufferedReader().useLines { lines ->
+                for (line in lines) {
+                    ensureActive()
+                    if (line.isNotBlank() && !line.startsWith('#') && !visit(parse(line))) break
+                }
+            }
+        }
+    }
+
+    suspend fun versesAt(version: BibleVersion, keys: Set<VerseKey>): Map<VerseKey, Verse> = withContext(Dispatchers.IO) {
+        if (keys.isEmpty()) return@withContext emptyMap()
+        val requested = keys.associateBy { it.encoded.replace(':', '\t') }
+        val found = mutableMapOf<VerseKey, Verse>()
+        assets.open("bibles/${version.id}.tsv").bufferedReader().useLines { lines ->
+            for (line in lines) {
+                ensureActive()
+                if (line.startsWith('#')) continue
+                val end = line.indexOf('\t', line.indexOf('\t', line.indexOf('\t') + 1) + 1)
+                if (end < 0) continue
+                val key = requested[line.substring(0, end)] ?: continue
+                found[key] = parse(line)
+                if (found.size == keys.size) break
+            }
+        }
+        found
+    }
+
+    internal suspend fun validateBackup(backup: BackupPreview): BackupPreview {
+        val bundled = backup.items.groupBy { it.version }.mapValues { (version, items) ->
+            versesAt(version, items.map { it.verse.key }.toSet())
+        }
+        // A backup carries personal data. An imported key must use the bundled verse it names.
+        val entries = backup.items.mapNotNull { item ->
+            bundled[item.version]?.get(item.verse.key)?.let { item.copy(verse = it) }
+        }
+        return BackupPreview(entries, backup.skipped + backup.items.size - entries.size)
+    }
+
+    suspend fun canonicalPassage(version: BibleVersion, keys: List<VerseKey>): List<Verse> {
+        val display = keys.flatMap { displayKeys(version, it) }.distinct()
+        val verses = versesAt(version, display.toSet())
+        return display.mapNotNull(verses::get)
+    }
+
+    suspend fun parallelVerses(source: BibleVersion, target: BibleVersion, keys: List<VerseKey>): Map<VerseKey, List<Verse>> {
+        require(target != source && target in source.peers)
+        val alignment = keys.associateWith { key -> canonicalKeys(source, key).flatMap { displayKeys(target, it) }.distinct() }
+        val verses = versesAt(target, alignment.values.flatten().toSet())
+        return alignment.mapValues { (_, display) -> display.mapNotNull(verses::get) }
     }
     suspend fun comparisons(key: VerseKey): Map<BibleVersion, Verse?> = withContext(Dispatchers.IO) {
         BibleVersion.entries.filter { if(Classics.forBook(key.book) != null) it.acceptsBook(key.book) else it.scripture == key.scripture }.associateWith { version ->
@@ -56,7 +131,7 @@ class BibleRepository(context: Context) {
     suspend fun context(version: BibleVersion, key: VerseKey): List<Verse> = withContext(Dispatchers.IO) {
         val prefix = "${key.book}\t${key.chapter}\t"
         assets.open("bibles/${version.id}.tsv").bufferedReader().useLines { lines ->
-            lines.filter { it.startsWith(prefix) }.map(::parse).toList()
+            lines.onEach { ensureActive() }.filter { it.startsWith(prefix) }.map(::parse).toList()
         }
     }
     fun saved(): List<SavedVerse> = runCatching {
@@ -68,13 +143,18 @@ class BibleRepository(context: Context) {
                 val key = requireNotNull(VerseKey.decode(item.getString("key")))
                 require(version.acceptsBook(key.book))
                 val text = item.getString("text")
-                SavedVerse(version, Verse(key, text, if (version.isRtl) normalizer.normalizeArabic(text) else normalizer.normalize(text)))
+                val savedAt = item.optLong("savedAt", 0)
+                val updatedAt = item.optLong("updatedAt", savedAt)
+                SavedVerse(version, Verse(key, text, if (version.isRtl) normalizer.normalizeArabic(text) else normalizer.normalize(text)),
+                    SavedBackup.note(item.optString("note", "")), SavedBackup.tags(item.optJSONArray("tags")?.let { tags ->
+                        List(tags.length()) { tags.optString(it, "") }
+                    }.orEmpty()), savedAt, updatedAt, item.optLong("noteUpdatedAt", -1).takeIf { it in 0 until updatedAt })
             }.getOrNull()
         }
     }.getOrDefault(emptyList())
     fun save(items: List<SavedVerse>) {
         val array = JSONArray()
-        items.forEach { array.put(JSONObject().put("version", it.version.id).put("key", it.verse.key.encoded).put("text", it.verse.text)) }
+        items.forEach { array.put(SavedBackup.entry(it)) }
         preferences.edit { putString("saved", array.toString()) }
     }
     fun history(): List<String> = runCatching {

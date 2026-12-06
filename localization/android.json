@@ -1573,5 +1573,233 @@
     "key": "devotions_share",
     "en": "Share",
     "source": "分享"
+  },
+  {
+    "key": "all_texts",
+    "source": "全部经典",
+    "en": "All Texts",
+    "zhHant": "全部經典"
+  },
+  {
+    "key": "search_scope",
+    "source": "搜索范围",
+    "en": "Search scope",
+    "zhHant": "搜尋範圍"
+  },
+  {
+    "key": "related_passages",
+    "source": "相近经文",
+    "en": "Related Passages",
+    "zhHant": "相近經文"
+  },
+  {
+    "key": "same_text",
+    "source": "同经典",
+    "en": "Same text",
+    "zhHant": "同經典"
+  },
+  {
+    "key": "across_texts",
+    "source": "跨经典",
+    "en": "Across texts",
+    "zhHant": "跨經典"
+  },
+  {
+    "key": "offline_similarity",
+    "source": "离线句意相似度参考，非教义等同。",
+    "en": "Offline semantic similarity for reference only. It does not imply doctrinal equivalence.",
+    "zhHant": "離線句意相似度參考，非教義等同。"
+  },
+  {
+    "key": "no_semantic_index",
+    "source": "暂无语义索引对应",
+    "en": "No matching semantic index entry",
+    "zhHant": "暫無語義索引對應"
+  },
+  {
+    "key": "no_related_passages",
+    "source": "没有找到足够相近的经文",
+    "en": "No close matches found",
+    "zhHant": "沒有找到足夠相近的經文"
+  },
+  {
+    "key": "search_offline_fallback",
+    "source": "句意检索暂不可用，已显示离线文本匹配。",
+    "en": "Meaning search is unavailable. Showing offline text matches.",
+    "zhHant": "句意搜尋暫不可用，已顯示離線文本相符結果。"
+  },
+  {
+    "key": "hit_count",
+    "source": "%1$d 条结果",
+    "en": "Matches: %1$d",
+    "zhHant": "%1$d 筆結果"
+  },
+  {
+    "key": "source_bible",
+    "source": "Scrollmapper · 公有领域原文 · MIT 数据",
+    "en": "Scrollmapper · Public-domain text · MIT data",
+    "zhHant": "Scrollmapper · 公有領域原文 · MIT 資料"
+  },
+  {
+    "key": "source_quran_ar",
+    "source": "Tanzil Project · Uthmani v1.1 · CC BY 3.0 · https://tanzil.net",
+    "en": "Tanzil Project · Uthmani v1.1 · CC BY 3.0 · https://tanzil.net",
+    "zhHant": "Tanzil Project · Uthmani v1.1 · CC BY 3.0 · https://tanzil.net"
+  },
+  {
+    "key": "edit_notes",
+    "source": "编辑笔记与标签",
+    "en": "Edit note and tags",
+    "zhHant": "編輯筆記與標籤"
+  },
+  {
+    "key": "passage_note",
+    "source": "个人笔记",
+    "en": "Personal note",
+    "zhHant": "個人筆記"
+  },
+  {
+    "key": "passage_tags",
+    "source": "标签",
+    "en": "Tags",
+    "zhHant": "標籤"
+  },
+  {
+    "key": "tag_hint",
+    "source": "用逗号分隔标签",
+    "en": "Separate tags with commas",
+    "zhHant": "以逗號分隔標籤"
+  },
+  {
+    "key": "saved_note_added",
+    "source": "经文已加入收藏",
+    "en": "Passage added to Saved",
+    "zhHant": "經文已加入收藏"
+  },
+  {
+    "key": "any_tag",
+    "source": "全部标签",
+    "en": "All tags",
+    "zhHant": "全部標籤"
+  },
+  {
+    "key": "saved_filter",
+    "source": "筛选收藏经文",
+    "en": "Filter saved passages",
+    "zhHant": "篩選收藏經文"
+  },
+  {
+    "key": "saved_no_matches",
+    "source": "没有符合筛选条件的收藏",
+    "en": "No saved passages match these filters",
+    "zhHant": "沒有符合篩選條件的收藏"
+  },
+  {
+    "key": "backup_tools",
+    "source": "离线备份",
+    "en": "Offline backup",
+    "zhHant": "離線備份"
+  },
+  {
+    "key": "backup_export",
+    "source": "导出离线备份（JSON）",
+    "en": "Export offline backup (JSON)",
+    "zhHant": "匯出離線備份（JSON）"
+  },
+  {
+    "key": "notes_export",
+    "source": "导出学习笔记（Markdown）",
+    "en": "Export study notes (Markdown)",
+    "zhHant": "匯出學習筆記（Markdown）"
+  },
+  {
+    "key": "backup_import",
+    "source": "导入备份（JSON）",
+    "en": "Import backup (JSON)",
+    "zhHant": "匯入備份（JSON）"
+  },
+  {
+    "key": "backup_confirm",
+    "source": "合并备份",
+    "en": "Merge backup",
+    "zhHant": "合併備份"
+  },
+  {
+    "key": "backup_summary",
+    "source": "新增 %1$d 条 · 合并 %2$d 条 · 忽略 %3$d 条",
+    "en": "Add %1$d · Merge %2$d · Skip %3$d",
+    "zhHant": "新增 %1$d 筆 · 合併 %2$d 筆 · 忽略 %3$d 筆"
+  },
+  {
+    "key": "backup_merge_rule",
+    "source": "保留较新的非空笔记并合并标签。已有收藏继续保留。",
+    "en": "Keeps the newer nonempty note and combines tags. Existing saved passages stay in your library.",
+    "zhHant": "保留較新的非空筆記並合併標籤。已有收藏繼續保留。"
+  },
+  {
+    "key": "backup_error",
+    "source": "无法读取备份。请选择 8 MiB 以内的有效盐筋 JSON 备份。",
+    "en": "Could not open this backup. Use a valid YanJing JSON backup under 8 MiB.",
+    "zhHant": "無法讀取備份。請選擇 8 MiB 以內的有效鹽筋 JSON 備份。"
+  },
+  {
+    "key": "backup_write_error",
+    "source": "无法导出文件。",
+    "en": "Could not export the file.",
+    "zhHant": "無法匯出檔案。"
+  },
+  {
+    "key": "backup_done",
+    "source": "备份已合并",
+    "en": "Backup merged",
+    "zhHant": "備份已合併"
+  },
+  {
+    "key": "notes_title",
+    "source": "盐筋学习笔记",
+    "en": "YanJing study notes",
+    "zhHant": "鹽筋學習筆記"
+  },
+  {
+    "key": "text_source",
+    "source": "原文来源",
+    "en": "Text source",
+    "zhHant": "原文來源"
+  },
+  {
+    "key": "parallel_version",
+    "source": "对照译本",
+    "en": "Parallel version",
+    "zhHant": "對照譯本"
+  },
+  {
+    "key": "parallel_off",
+    "source": "关闭对照",
+    "en": "Parallel reading off",
+    "zhHant": "關閉對照"
+  },
+  {
+    "key": "parallel_missing",
+    "source": "此译本无对应节",
+    "en": "No corresponding verse in this version",
+    "zhHant": "此譯本無對應節"
+  },
+  {
+    "key": "passage_preview",
+    "source": "经文预览",
+    "en": "Scripture preview",
+    "zhHant": "經文預覽"
+  },
+  {
+    "key": "save_passage_range",
+    "source": "收藏此段经文",
+    "en": "Save passage range",
+    "zhHant": "收藏此段經文"
+  },
+  {
+    "key": "preview_unavailable",
+    "source": "此译本暂无对应经文",
+    "en": "No corresponding passage in this version",
+    "zhHant": "此譯本暫無對應經文"
   }
 ]

@@ -11,6 +11,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.yanjing.app.*
@@ -20,8 +22,14 @@ import org.yanjing.app.core.*
 @Composable
 fun ReaderScreen(state: AppState, model: AppViewModel) {
     var picker by remember { mutableStateOf(false) }
+    var parallelPicker by remember { mutableStateOf(false) }
     val scroll = rememberLazyListState()
-    LaunchedEffect(state.readerBook, state.readerChapter, state.version) { scroll.scrollToItem(0) }
+    LaunchedEffect(state.readerJump, state.loading, state.chapter) {
+        if (!state.loading && state.chapter.isNotEmpty()) {
+            val target = state.chapter.indexOfFirst { it.key.verse == state.readerHighlight }
+            if (target >= 0) scroll.animateScrollToItem(target + 1) else scroll.scrollToItem(0)
+        }
+    }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { model.read(state.readerBook, state.readerChapter - 1) }, enabled = !state.loading && state.readerChapter > 1) { Symbol(R.drawable.sym_arrow_back, if (state.version.isClassical) tr(R.string.ui_5e50d51846) else tr(R.string.ui_393f2a5120)) }
@@ -31,6 +39,16 @@ fun ReaderScreen(state: AppState, model: AppViewModel) {
             }
             IconButton(onClick = { model.read(state.readerBook, state.readerChapter + 1) }, enabled = !state.loading && state.readerChapter < state.chapterCount) { Symbol(R.drawable.sym_arrow_forward, if (state.version.isClassical) tr(R.string.ui_673ee5a5a4) else tr(R.string.ui_9443994bc3)) }
         }
+        if (!state.version.isClassical) Box(Modifier.padding(horizontal = 16.dp)) {
+            TextButton(onClick = { parallelPicker = true }, modifier = Modifier.testTag("reader.parallel")) {
+                Text(tr(R.string.parallel_version) + " · " + (state.parallelVersion?.title ?: tr(R.string.parallel_off)))
+            }
+            DropdownMenu(parallelPicker, onDismissRequest = { parallelPicker = false }) {
+                DropdownMenuItem(text = { Text(tr(R.string.parallel_off)) }, onClick = { model.parallelVersion(null); parallelPicker = false })
+                for (peer in state.version.peers.filter { it != state.version }) DropdownMenuItem(
+                    text = { Text(peer.title) }, onClick = { model.parallelVersion(peer); parallelPicker = false })
+            }
+        }
         if (state.loading) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         else if (state.error != null) EmptyState(R.drawable.sym_info, tr(R.string.ui_573afa897f), state.error, action = { Button(onClick = { model.loadVersion(state.version) }) { Text(tr(R.string.ui_b8784c8dd5)) } })
         else LazyColumn(state = scroll, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -38,6 +56,7 @@ fun ReaderScreen(state: AppState, model: AppViewModel) {
                 Text(state.version.title, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp))
                 Text(if(state.version.isAnalects) tr(R.string.ui_c8886dc3da, Analects.chapterName(state.readerChapter)) else if(state.version.isQuran) tr(R.string.ui_d8fe21c999, state.readerChapter) else readerChapterTitle(state), style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp))
                 CorpusSource(state.version)
+                state.parallelVersion?.let { CorpusSource(it) }
                 if (state.version.isRtl) Quran.chapterPrelude(state.readerChapter)?.let { prelude ->
                     Text(prelude, style = verseTextStyle(state.version,state.fontSize), textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp))
                 }
@@ -45,11 +64,30 @@ fun ReaderScreen(state: AppState, model: AppViewModel) {
             items(state.chapter.size, key = { state.chapter[it].key.encoded }) { i ->
                 val verse = state.chapter[i]
                 val saved = state.saved.any { it.verse.key == verse.key && it.version == state.version }
-                Surface(onClick = { model.openDetail(verse) }, shape = MaterialTheme.shapes.medium,
-                    color = if (saved) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface) {
-                    Row(Modifier.fillMaxWidth().padding(vertical = 12.dp, horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(verse.key.verse.toString(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.widthIn(min = 20.dp).padding(top = 5.dp))
-                        Text(verse.text, style = verseTextStyle(state.version,state.fontSize,1.8f), modifier = Modifier.weight(1f))
+                val highlighted = state.readerHighlight == verse.key.verse
+                Surface(onClick = { if (!highlighted) model.clearHighlight(); model.openDetail(verse) }, shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.testTag(if (highlighted) "reader.highlight" else "reader.verse.${verse.key.encoded}"),
+                    color = when {
+                        highlighted -> MaterialTheme.colorScheme.primaryContainer
+                        saved -> MaterialTheme.colorScheme.secondaryContainer
+                        else -> MaterialTheme.colorScheme.surface
+                    }) {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 12.dp, horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text(verse.key.verse.toString(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.widthIn(min = 20.dp).padding(top = 5.dp))
+                            Text(verse.text, style = verseTextStyle(state.version,state.fontSize,1.8f), modifier = Modifier.weight(1f))
+                        }
+                        val peer = state.parallelVersion
+                        val aligned = state.parallel
+                        if (peer != null && aligned != null) {
+                            val matches = aligned[verse.key].orEmpty()
+                            if (matches.isEmpty()) Text(tr(R.string.parallel_missing), style = MaterialTheme.typography.bodySmall)
+                            for (match in matches) {
+                                Text(match.key.reference, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                                Text(match.text, style = verseTextStyle(peer, state.fontSize), textAlign = if (peer.isRtl) TextAlign.Right else TextAlign.Start,
+                                    modifier = Modifier.fillMaxWidth().testTag("reader.parallel.${match.key.encoded}"))
+                            }
+                        }
                     }
                 }
             }

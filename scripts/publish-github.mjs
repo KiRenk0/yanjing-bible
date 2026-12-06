@@ -92,7 +92,7 @@ for(const name of names){
 }
 const refreshed=await api('GET',`/repos/${repository}/releases/${release.id}`);
 if(!names.every(name=>refreshed.assets.some(a=>a.name===name && a.digest===`sha256:${hashes.get(name)}`)))throw Error('Incomplete draft release');
-release=await api('PATCH',`/repos/${repository}/releases/${release.id}`,{draft:false,prerelease:false,make_latest:'true',target_commitish:sourceHead,name:`盐筋 ${tag} · 读经、玫瑰经与祷词`,body});
+release=await api('PATCH',`/repos/${repository}/releases/${release.id}`,{draft:false,prerelease:false,make_latest:'true',target_commitish:sourceHead,name:`盐筋 ${tag} · 跨经典检索、笔记备份与对照阅读`,body});
 await api('PUT',`/repos/${repository}/topics`,{names:['android','ios','swift','swiftui','bible','quran','analects','chinese','jetpack-compose','material3','offline','semantic-search','localization']});
 fs.writeFileSync(path.join(root,'dist/publication.json'),JSON.stringify({repository:repo.html_url,release:release.html_url,tag,assets:release.assets.map(a=>({name:a.name,size:a.size,digest:a.digest,url:a.browser_download_url}))},null,2));
 console.log('Published: '+release.html_url);

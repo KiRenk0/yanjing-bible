@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import org.yanjing.app.*
@@ -26,12 +27,12 @@ import org.yanjing.app.core.*
 import kotlinx.coroutines.launch
 
 @Composable
-fun MatchScreen(state: AppState, model: AppViewModel, save: (Verse) -> Unit, copy: (Verse) -> Unit) {
+fun MatchScreen(state: AppState, model: AppViewModel, save: (Verse, BibleVersion) -> Unit, copy: (Verse, BibleVersion) -> Unit) {
     val searchBarState = rememberContainedSearchBarState()
     val textFieldState = rememberTextFieldState(state.query)
     val scope = rememberCoroutineScope()
     var searchSettings by remember { mutableStateOf(false) }
-    val suggestions = searchSuggestions(state.version)
+    val suggestions = searchSuggestions(state)
     LaunchedEffect(state.query) {
         if (textFieldState.text.toString() != state.query) textFieldState.edit { replace(0, length, state.query); selection = androidx.compose.ui.text.TextRange(length) }
     }
@@ -44,7 +45,15 @@ fun MatchScreen(state: AppState, model: AppViewModel, save: (Verse) -> Unit, cop
     val inputField: @Composable () -> Unit = {
         SearchBarDefaults.InputField(textFieldState = textFieldState, searchBarState = searchBarState,
             onSearch = { model.query(it); submit() },
-            placeholder = { Text(if (state.version.isAnalects) tr(R.string.ui_964663269e) else if(state.version.isClassical) tr(R.string.ui_875f2290ac) else if (state.version.isQuran) tr(R.string.ui_174fed9168) else if (SearchMode.SEMANTIC in state.modes) tr(R.string.ui_a84afb0ba0) else tr(R.string.ui_0002c0ee16)) },
+            placeholder = { Text(when {
+                state.allTexts && SearchMode.SEMANTIC in state.modes -> tr(R.string.ui_a84afb0ba0)
+                state.allTexts -> tr(R.string.ui_0002c0ee16)
+                state.version.isAnalects -> tr(R.string.ui_964663269e)
+                state.version.isClassical -> tr(R.string.ui_875f2290ac)
+                state.version.isQuran -> tr(R.string.ui_174fed9168)
+                SearchMode.SEMANTIC in state.modes -> tr(R.string.ui_a84afb0ba0)
+                else -> tr(R.string.ui_0002c0ee16)
+            }) },
             leadingIcon = {
                 if (searchBarState.currentValue == SearchBarValue.Expanded) IconButton(onClick = collapse) { Symbol(R.drawable.sym_arrow_back, tr(R.string.ui_cb4e7a1ff5)) }
                 else Symbol(R.drawable.sym_search)
@@ -66,7 +75,7 @@ fun MatchScreen(state: AppState, model: AppViewModel, save: (Verse) -> Unit, cop
             LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
                 if (state.query.isNotBlank()) item {
                     ListItem(content = { Text(tr(R.string.ui_0e0ecd4c21, state.query)) }, leadingContent = { Symbol(R.drawable.sym_search) },
-                        modifier = Modifier.fillMaxWidth(), supportingContent = { Text(tr(R.string.ui_3cdd980817, state.version.title)) },
+                        modifier = Modifier.fillMaxWidth(), supportingContent = { Text(tr(R.string.ui_3cdd980817, if (state.allTexts) tr(R.string.all_texts) else state.version.title)) },
                         trailingContent = { IconButton(onClick = submit) { Symbol(R.drawable.sym_arrow_forward, tr(R.string.ui_bdceb7de57)) } })
                     TextButton(onClick = submit, modifier = Modifier.padding(horizontal = 16.dp)) { Text(tr(R.string.ui_cac3809c50)) }
                 }
@@ -97,22 +106,24 @@ fun MatchScreen(state: AppState, model: AppViewModel, save: (Verse) -> Unit, cop
                 TextButton(onClick = { searchSettings = true }) { Text(tr(R.string.ui_c3e9c3c600)) }
             }
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = state.allTexts, onClick = { model.allTexts(!state.allTexts) }, label = { Text(tr(R.string.all_texts)) },
+                    modifier = Modifier.testTag("search.allTexts"))
                 Scripture.entries.forEach { scripture ->
-                    FilterChip(selected = state.version.scripture == scripture, onClick = { model.scripture(scripture) }, label={Text(scripture.title)})
+                    FilterChip(selected = !state.allTexts && state.version.scripture == scripture, onClick = { model.scripture(scripture) }, label={Text(scripture.title)})
                 }
             }
-            if(state.version.isClassical) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal=16.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            if(!state.allTexts && state.version.isClassical) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal=16.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 BibleVersion.entries.filter { it.scripture==state.version.scripture }.forEach { version ->
-                    FilterChip(selected=state.version==version,onClick={model.loadVersion(version)},label={Text(Classics.forVersion(version)!!.title)})
+                    FilterChip(selected=state.version==version,onClick={model.searchVersion(version)},label={Text(Classics.forVersion(version)!!.title)})
                 }
             }
-            if (state.version.scripture == Scripture.BIBLE) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!state.allTexts && state.version.scripture == Scripture.BIBLE) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Testament.entries.forEach { testament ->
                     FilterChip(selected = state.testament == testament, onClick = { model.testament(testament) }, label = { Text(testament.title) },
                         leadingIcon = if (state.testament == testament) ({ Symbol(R.drawable.sym_check) }) else null)
                 }
             }
-            else Text(if(state.version.isAnalects) tr(R.string.ui_1e0a4f73f1) else if(state.version.isClassical) Classics.forVersion(state.version)!!.summary else tr(R.string.ui_7c3ff9a0e4), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+            else if (!state.allTexts) Text(if(state.version.isAnalects) tr(R.string.ui_1e0a4f73f1) else if(state.version.isClassical) Classics.forVersion(state.version)!!.summary else tr(R.string.ui_7c3ff9a0e4), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
             when {
                 state.loading -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) { CircularProgressIndicator(); Text(tr(R.string.ui_2e12854ada)) } }
                 state.error != null -> EmptyState(R.drawable.sym_info, tr(R.string.ui_40493fd844), state.error, action = { Button(onClick = { model.loadVersion(state.version) }) { Text(tr(R.string.ui_b8784c8dd5)) } })
@@ -130,6 +141,7 @@ fun MatchScreen(state: AppState, model: AppViewModel, save: (Verse) -> Unit, cop
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(if (SearchMode.SEMANTIC in state.modes) tr(R.string.ui_2ace33819d, state.response.hits.size) else tr(R.string.ui_77fd8a97e7, state.response.total), style = MaterialTheme.typography.titleMedium)
                                 Text(when {
+                                    state.response.hits.any { SearchMode.SEMANTIC in it.matchedModes } -> tr(R.string.offline_similarity)
                                     SearchMode.SEMANTIC in state.modes -> when (state.version.scripture) {
                                         Scripture.ANALECTS, Scripture.BUDDHISM, Scripture.TAOISM -> tr(R.string.ui_cdab8699f7)
                                         Scripture.QURAN -> tr(R.string.ui_27fff02351)
@@ -140,13 +152,23 @@ fun MatchScreen(state: AppState, model: AppViewModel, save: (Verse) -> Unit, cop
                                     else -> tr(R.string.ui_5bedbb2bbb)
                                 }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 state.response.message?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
-                                CorpusSource(state.version)
+                                if (!state.allTexts) CorpusSource(state.version)
                             }
                         }
-                        items(state.response.hits.size, key = { state.response.hits[it].verse.key.encoded }) { i ->
-                            val hit = state.response.hits[i]
-                            VerseCard(hit.verse, state.version, state.saved.any { it.version == state.version && it.verse.key == hit.verse.key }, state.fontSize, hit.reason,
-                                onOpen = { model.openDetail(hit.verse) }, onSave = { save(hit.verse) }, onCopy = { copy(hit.verse) })
+                        val groups = if (state.allTexts) state.response.groups else listOf(SearchGroup(state.version, state.response.hits))
+                        for (group in groups) {
+                            val version = group.version
+                            if (state.allTexts) item(key = version.id) {
+                                Column(Modifier.testTag("search.group.${version.id}")) {
+                                    Text(groupTitle(version) + " · " + tr(R.string.hit_count, group.total), style = MaterialTheme.typography.titleMedium)
+                                    CorpusSource(version)
+                                }
+                            }
+                            items(group.hits.size, key = { "${version.id}/${group.hits[it].verse.key.encoded}" }) { i ->
+                                val hit = group.hits[i]
+                                VerseCard(hit.verse, version, state.saved.any { it.version == version && it.verse.key == hit.verse.key }, state.fontSize,
+                                    onOpen = { model.openDetail(hit.verse, version) }, onSave = { save(hit.verse, version) }, onCopy = { copy(hit.verse, version) }, reason = hit.reason)
+                            }
                         }
                         if (state.response.total > state.response.hits.size) item { Text(tr(R.string.ui_2b12eb9c73, state.response.hits.size), style = MaterialTheme.typography.bodySmall) }
                     }
@@ -156,6 +178,9 @@ fun MatchScreen(state: AppState, model: AppViewModel, save: (Verse) -> Unit, cop
     }
     if (searchSettings) SearchModesDialog(state.modes, { searchSettings = false }, model::modes)
 }
+
+internal fun groupTitle(version: BibleVersion): String =
+    if (version.isClassical) org.yanjing.app.i18n.I18n.bookName(version.defaultBook) else version.scripture.title
 
 @Composable
 private fun SearchModesDialog(selected: Set<SearchMode>, dismiss: () -> Unit, apply: (Set<SearchMode>) -> Unit) {
@@ -193,7 +218,7 @@ private fun ColumnScope.WelcomeContent(state: AppState, pick: (String) -> Unit) 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(tr(R.string.ui_0641ada9bf), style = MaterialTheme.typography.titleMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    searchSuggestions(state.version).forEach { phrase -> AssistChip(onClick = { pick(phrase) }, label = { Text(phrase) }) }
+                    searchSuggestions(state).forEach { phrase -> AssistChip(onClick = { pick(phrase) }, label = { Text(phrase) }) }
                 }
             }
         }
@@ -214,8 +239,9 @@ private fun ColumnScope.WelcomeContent(state: AppState, pick: (String) -> Unit) 
     }
 }
 
-private fun searchSuggestions(version: BibleVersion): List<String> = when {
-    version.isClassical -> Classics.suggestions(version)
-    version.isQuran -> Quran.suggestions
+private fun searchSuggestions(state: AppState): List<String> = when {
+    state.allTexts -> listOf("约 3:16", "Quran 94:5-6", "论语 2:15", "法华经 25:1")
+    state.version.isClassical -> Classics.suggestions(state.version)
+    state.version.isQuran -> Quran.suggestions
     else -> ExpressionLexicon.suggestions
 }

@@ -3,7 +3,7 @@ import Foundation
 struct PassageReference { let book: Int; let chapter: Int; let start: Int?; let end: Int? }
 
 enum ReferenceParser {
-    static func parse(_ raw: String, version: TextVersion, root: URL) throws -> PassageReference? {
+    static func parse(_ raw: String, version: TextVersion, root: URL, requiresTitle: Bool = false) throws -> PassageReference? {
         let books = try JSONDecoder().decode([BookInfo].self, from: Data(contentsOf: root.appendingPathComponent("books.json")))
         var input = TextTools.simplified(raw).lowercased().replacingOccurrences(of: "《", with: "").replacingOccurrences(of: "》", with: "")
         input = input.replacingOccurrences(of: "[\\s·]", with: "", options: .regularExpression)
@@ -32,7 +32,7 @@ enum ReferenceParser {
                     }
                 }
             }
-            if remainder == nil, version.isClassical || version.group == "quran" { remainder = input }
+            if remainder == nil, !requiresTitle, version.isClassical || version.group == "quran" { remainder = input }
             guard var rest = remainder else { continue }
             rest = rest.replacingOccurrences(of: "第", with: "")
             rest = rest.replacingOccurrences(of: "(?:章|篇|品|分)(?=\\d)", with: ":", options: .regularExpression)

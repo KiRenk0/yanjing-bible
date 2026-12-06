@@ -68,6 +68,7 @@ fun SettingsScreen(state: AppState, model: AppViewModel, onVersions: () -> Unit,
             }
         }
         item { UpdateSettings(model.updates) }
+        item { Column { BackupActions(state.saved, model, state.savedReady) } }
         item {
             OutlinedCard {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

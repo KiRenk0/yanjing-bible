@@ -28,6 +28,47 @@ import java.io.File
 @Config(sdk = [35,36], qualifiers = "zh-rCN-w412dp-h915dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class AppFlowTest {
+    @Test fun allTextsRelatedNotesAndReaderHighlightWorkTogether() {
+        waitForText("完全离线 · 无需登录")
+        val model = ViewModelProvider(compose.activity)[AppViewModel::class.java]
+        compose.runOnIdle { model.modes(setOf(SearchMode.KEYWORD)); model.query("诗篇 136:1") }
+        compose.onNodeWithTag("search.allTexts").performClick()
+        waitForText("诗篇 136:1")
+        compose.onNodeWithTag("search.group.cuvs").assertExists()
+        compose.onNodeWithText("上下文与对照").performClick()
+        compose.onNodeWithTag("detail.related.scope").assertDoesNotExist()
+        compose.onNodeWithTag("detail.related").performClick()
+        compose.waitUntil(30_000) { compose.onAllNodesWithTag("detail.related.result").fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodesWithTag("detail.related.result").onFirst().performScrollTo().performClick()
+        compose.waitUntil(30_000) {
+            val editorVisible = compose.onAllNodesWithTag("detail.editNote").fetchSemanticsNodes().isNotEmpty()
+            editorVisible && model.state.value.detail?.let { !it.loading && it.key.encoded != "19:136:1" } == true
+        }
+        val selected = requireNotNull(model.state.value.detail).key
+        compose.onNodeWithTag("detail.editNote").performClick()
+        compose.onNodeWithTag("note.text").performTextInput("offline study")
+        compose.onNodeWithTag("note.tags").performTextInput("study, study")
+        compose.onNodeWithTag("note.save").performClick()
+        compose.runOnIdle {
+            val saved = model.state.value.saved.single()
+            org.junit.Assert.assertEquals(listOf("study"), saved.tags)
+            org.junit.Assert.assertEquals("offline study", saved.note)
+        }
+        compose.onNodeWithTag("detail.readChapter").performClick()
+        compose.waitUntil(30_000) { compose.onAllNodesWithTag("reader.highlight").fetchSemanticsNodes().isNotEmpty() }
+        compose.runOnIdle { org.junit.Assert.assertEquals(selected.verse, model.state.value.readerHighlight) }
+        compose.onNodeWithTag("reader.parallel").performClick()
+        compose.onNodeWithText("Vulgata Clementina").performClick()
+        compose.waitUntil(30_000) {
+            compose.onNodeWithTag("reader.parallel").fetchSemanticsNode()
+            model.state.value.parallel?.get(selected)?.isNotEmpty() == true
+        }
+        compose.onNodeWithText("收藏", useUnmergedTree = true).performClick()
+        compose.onNodeWithTag("saved.filter").performTextInput("offline study")
+        compose.onNodeWithTag("saved.note.preview", useUnmergedTree = true).assertTextEquals("offline study")
+        compose.onNodeWithTag("saved.backup").assertExists()
+    }
+
     @Test fun lotusSutraCanSearchSaveCopyReadAndRestoreItsChapter() {
         waitForText("完全离线 · 无需登录")
         val model = ViewModelProvider(compose.activity)[AppViewModel::class.java]

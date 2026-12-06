@@ -47,32 +47,38 @@ fun shareVerse(context: Context, verse: Verse, version: BibleVersion) {
     }, tr(R.string.ui_2c3262050b)))
 }
 
+fun versionCredit(version: BibleVersion): String = when (version) {
+    BibleVersion.QURAN_ZH -> tr(R.string.ui_7f7c718640)
+    BibleVersion.QURAN_AR -> tr(R.string.source_quran_ar)
+    BibleVersion.ANALECTS -> tr(R.string.ui_d8d06d6030)
+    BibleVersion.VULGATE -> tr(R.string.ui_1b5f2ef791)
+    else -> Classics.forVersion(version)?.let { tr(R.string.ui_96ca005377, it.credit) } ?: tr(R.string.source_bible)
+}.trim()
+
 fun exportedVerse(verse: Verse, version: BibleVersion): String {
-    val credit = when (version) {
-        BibleVersion.QURAN_ZH -> tr(R.string.ui_7f7c718640)
-        BibleVersion.QURAN_AR -> "\nTanzil Project · Uthmani v1.1 · CC BY 3.0 · https://tanzil.net"
-        BibleVersion.ANALECTS -> tr(R.string.ui_d8d06d6030)
-        else -> Classics.forVersion(version)?.let { tr(R.string.ui_96ca005377, it.credit) } ?: if(version==BibleVersion.VULGATE) tr(R.string.ui_1b5f2ef791) else ""
-    }
+    val credit = "\n" + versionCredit(version)
     return "${verse.text}\n——${verse.key.reference}（${version.title}）$credit"
 }
 
 @Composable
 fun VerseCard(verse: Verse, version: BibleVersion, saved: Boolean, fontSize: Float,
-              reason: String? = null, onOpen: () -> Unit, onSave: () -> Unit, onCopy: () -> Unit) {
-    Card(onClick = onOpen, modifier = Modifier.fillMaxWidth()) {
+              onOpen: () -> Unit, onSave: () -> Unit, onCopy: () -> Unit, modifier: Modifier = Modifier,
+              reason: String? = null, extra: @Composable (() -> Unit)? = null, onShare: (() -> Unit)? = null) {
+    Card(onClick = onOpen, modifier = modifier.fillMaxWidth()) {
         Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(verse.key.reference, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
                 IconButton(onClick = onSave) { Symbol(if (saved) R.drawable.sym_bookmark_filled else R.drawable.sym_bookmark, if (saved) tr(R.string.ui_b067b29f39, verse.key.reference) else tr(R.string.ui_715c8ae33d, verse.key.reference)) }
             }
             Text(verse.text, style = verseTextStyle(version, fontSize), modifier = Modifier.fillMaxWidth().padding(end = 8.dp, bottom = 8.dp))
+            extra?.invoke()
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.weight(1f)) {
                     Text(version.title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (reason != null) Text(reason, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 TextButton(onClick = onOpen) { Text(tr(R.string.ui_59b529978f)) }
+                if (onShare != null) IconButton(onClick = onShare) { Symbol(R.drawable.sym_share, tr(R.string.ui_7e564575eb)) }
                 IconButton(onClick = onCopy) { Symbol(R.drawable.sym_content_copy, tr(R.string.ui_912cc32cbb, verse.key.reference)) }
             }
         }
@@ -99,6 +105,9 @@ fun verseTextStyle(version: BibleVersion, fontSize: Float, lineSpacing: Float = 
 @Composable
 fun CorpusSource(version: BibleVersion) {
     val uri = LocalUriHandler.current
+    if (version.scripture == Scripture.BIBLE && version != BibleVersion.VULGATE) {
+        Text(versionCredit(version), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
     if(version.isClassical && !version.isAnalects) Classics.forVersion(version)?.let { work ->
         TextButton(onClick={uri.openUri(work.sourceUrl)},contentPadding=PaddingValues(0.dp)) {
             Text(tr(R.string.ui_6cb0240500, work.credit),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)

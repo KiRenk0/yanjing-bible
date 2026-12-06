@@ -1,7 +1,8 @@
 {
   "schema": 1,
   "source": "data/devotions.json",
-  "sourceSha256": "004230e58392d3ef507aae3846346a780a2116f21050ed603b9abe1763b5edc8",
+  "sourceSha256": "8dbb89f7ec7fb9fe1aee2cd5cb8bcea8dc24630a2ca4fcbb68f56daadbaee8cd",
+  "catalogSha256": "d092401de43f7c5629df3315e836ef363a5ee0f743235c746046c534634266a6",
   "prayers": 12,
   "sets": 4,
   "mysteries": 20,

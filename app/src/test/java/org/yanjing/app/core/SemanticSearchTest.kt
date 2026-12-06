@@ -1,6 +1,8 @@
 package org.yanjing.app.core
 
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlin.math.sqrt
 import kotlinx.coroutines.*
 import org.junit.Assert.*
@@ -13,6 +15,70 @@ class SemanticSearchTest {
     private fun engine(): SearchEngine = SearchEngine(File(assets,"bibles/cuvs.tsv").readLines().map { line ->
         val f = line.split('\t'); Verse(VerseKey(f[0].toInt(),f[1].toInt(),f[2].toInt()),f[3],f[4])
     }, TextNormalizer())
+
+    @Test fun streamedVectorsKeepAllBlocksAndRankByMaximumCosine() {
+        val source = VerseKey(1, 1, 1)
+        val match = VerseKey(1, 1, 2)
+        val weaker = VerseKey(1, 1, 3)
+        val bytes = ByteBuffer.allocate(20 + 5 * 520).order(ByteOrder.LITTLE_ENDIAN)
+        bytes.put("YJSEM001".toByteArray()).putInt(5).putInt(512).putInt(256)
+        for ((key, axis) in listOf(source to 0, source to 1, match to 1, match to 2, weaker to 2)) {
+            bytes.putInt(key.book * 1_000_000 + key.chapter * 1000 + key.verse).putFloat(1f)
+            bytes.put(ByteArray(512).also { it[axis] = 1 })
+        }
+        val vectors = SemanticIndex.vectorsFor(bytes.array().inputStream(), setOf(source))
+        assertEquals(listOf(0, 1), vectors.map { vector -> vector.indexOfFirst { it == 1f } })
+        val found = SemanticIndex.scan(bytes.array().inputStream(), vectors, setOf(source), limit = 1)
+        assertEquals(listOf(match), found.map { it.key })
+        assertEquals(1f, found.single().cosine, 0.0001f)
+        assertThrows(CancellationException::class.java) {
+            SemanticIndex.vectorsFor(bytes.array().inputStream(), setOf(source)) { throw CancellationException() }
+        }
+    }
+
+    @Test fun streamedTextModesKeepSingleCorpusRankingAndEarlyKeywordLimit() {
+        val normalizer = TextNormalizer()
+        val modes = linkedSetOf(SearchMode.KEYWORD, SearchMode.EXPRESSION)
+        for ((version, query) in listOf(
+            BibleVersion.CUVS to "给我水喝",
+            BibleVersion.ANALECTS to "学习和思考",
+            BibleVersion.QURAN_AR to "الرحمن"
+        )) {
+            val source = File(assets, "bibles/${version.id}.tsv")
+            fun parse(line: String): Verse {
+                val fields = line.split('\t', limit = 6)
+                return Verse(VerseKey(fields[0].toInt(), fields[1].toInt(), fields[2].toInt()), fields[3], fields[4],
+                    searchGloss = fields.getOrElse(5) { "" })
+            }
+            val corpus = source.useLines { lines -> lines.filter { it.isNotBlank() && !it.startsWith('#') }.map(::parse).toList() }
+            val engine = SearchEngine(corpus, normalizer, version)
+            var passes = 0
+            var visited = 0
+            fun scan(visit: (Verse) -> Boolean) {
+                passes++
+                source.useLines { lines ->
+                    for (line in lines) {
+                        if (line.isBlank() || line.startsWith('#')) continue
+                        visited++
+                        if (!visit(parse(line))) break
+                    }
+                }
+            }
+            fun resolve(key: VerseKey) = listOf(VerseMappings.resolve(version, key))
+            val expected = modes.flatMap { mode -> engine.search(query, mode, limit = 5).hits.map { it.copy(matchedModes = setOf(mode)) } }
+            assertTrue("$version expected at least one expression hit", expected.any { SearchMode.EXPRESSION in it.matchedModes })
+            assertEquals(version.id, expected, streamTextMatches(query, normalizer, version, modes, 5, ::resolve, ::scan))
+            assertEquals(2, passes)
+            assertEquals(corpus.size * 2, visited)
+            val keyword = corpus.first().text
+            passes = 0
+            visited = 0
+            val first = streamTextMatches(keyword, normalizer, version, setOf(SearchMode.KEYWORD), 1, ::resolve, ::scan).single()
+            assertEquals(corpus.first().key, first.verse.key)
+            assertEquals(1, passes)
+            assertEquals(1, visited)
+        }
+    }
 
     @Test fun androidTokenizerMatchesPinnedHuggingFaceReference() {
         val samples = listOf(

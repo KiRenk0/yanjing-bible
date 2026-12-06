@@ -52,6 +52,12 @@ class DevotionsFlowTest {
         repeat(9) { compose.onNodeWithTag("rosary.next").performClick() }
         compose.onNodeWithTag("rosary.repetition").assertTextEquals("圣母经 · 第 1 / 10 遍")
         screenshot("devotions-rosary")
+        compose.onNodeWithTag("rosary.passage").performScrollTo().performClick()
+        compose.waitUntil(30_000) { compose.onAllNodesWithTag("rosary.passage.reader").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("rosary.passage.reader").performClick()
+        compose.waitUntil(30_000) { compose.onAllNodesWithTag("reader.highlight").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("读经", useUnmergedTree = true).performClick()
+        compose.onNodeWithTag("rosary.repetition").assertTextEquals("圣母经 · 第 1 / 10 遍")
         compose.onNodeWithText("阅读", useUnmergedTree = true).performClick()
         compose.onNodeWithText("读经", useUnmergedTree = true).performClick()
         compose.onNodeWithTag("rosary.joyful").performScrollTo().performClick()

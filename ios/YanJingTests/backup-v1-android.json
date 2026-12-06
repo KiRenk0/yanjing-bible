@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "app": "yanjing",
+  "exportedAt": 1700000002000,
+  "saved": [
+    {
+      "version": "kjv",
+      "key": "43:3:16",
+      "text": "For God so loved the world, that he gave his only begotten Son, that whosoever believeth in him should not perish, but have everlasting life.",
+      "note": "Study note",
+      "tags": [
+        "study",
+        "John"
+      ],
+      "savedAt": 1700000000000,
+      "updatedAt": 1700000001000
+    }
+  ]
+}

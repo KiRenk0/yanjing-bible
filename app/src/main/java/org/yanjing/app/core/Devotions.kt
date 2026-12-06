@@ -11,7 +11,11 @@ data class DevotionText(val en: String, val zhHans: String, val zhHant: String) 
     }
 }
 data class Prayer(val id: String, val category: String, val title: DevotionText, val text: DevotionText)
-data class RosaryMystery(val title: DevotionText, val reference: DevotionText, val meditation: DevotionText)
+data class RosaryPassage(val book: Int, val chapter: Int, val start: Int, val end: Int) {
+    init { require(book in 1..66 && chapter > 0 && start in 1..end && end <= 176) }
+    val keys: List<VerseKey> get() = (start..end).map { VerseKey(book, chapter, it) }
+}
+data class RosaryMystery(val title: DevotionText, val reference: DevotionText, val meditation: DevotionText, val passage: RosaryPassage? = null)
 data class RosarySet(val id: String, val days: List<Int>, val title: DevotionText, val schedule: DevotionText, val mysteries: List<RosaryMystery>)
 data class DevotionSource(val title: String, val url: String)
 data class RosaryStep(val prayerID: String? = null, val decade: Int = 0, val repetition: Int = 0, val optional: Boolean = false)
@@ -44,7 +48,10 @@ data class DevotionCatalog(
             val sets = root.getJSONArray("sets").objects().map { obj ->
                 val days = obj.getJSONArray("days")
                 RosarySet(obj.getString("id"), List(days.length()) { days.getInt(it) }, text(obj.getJSONObject("title")), text(obj.getJSONObject("schedule")), obj.getJSONArray("mysteries").objects().map {
-                    RosaryMystery(text(it.getJSONObject("title")), text(it.getJSONObject("reference")), text(it.getJSONObject("meditation")))
+                    val passage = it.optJSONObject("passage")?.let { range ->
+                        RosaryPassage(range.getInt("book"), range.getInt("chapter"), range.getInt("start"), range.getInt("end"))
+                    }
+                    RosaryMystery(text(it.getJSONObject("title")), text(it.getJSONObject("reference")), text(it.getJSONObject("meditation")), passage)
                 })
             }
             require(prayers.map { it.id }.distinct().size == prayers.size && sets.all { it.mysteries.size == 5 })

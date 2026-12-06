@@ -27,6 +27,7 @@ struct SettingsView: View {
                 Text(model.text("settings.sample")).font(.system(size: model.fontSize, design: .serif)).lineSpacing(8)
             }
             Section(model.text("settings.library")) {
+                BackupActions()
                 Button(model.text("version.choose"), systemImage: "books.vertical") { versions = true }
                 Button(model.text("history.clear"), systemImage: "clock", role: .destructive) { clearHistory = true }
                 NavigationLink(model.text("settings.licenses")) { ScrollView { Text(model.legalText()).font(.footnote).textSelection(.enabled).padding() }.navigationTitle(model.text("settings.licenses")) }

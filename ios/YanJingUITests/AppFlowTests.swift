@@ -1,6 +1,47 @@
 import XCTest
 
 final class AppFlowTests: XCTestCase {
+    func testAllTextsNoteAndReaderJump() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en", "-language", "en", "-version", "kjv"]
+        app.launch()
+        let scope = app.buttons["All Texts"].firstMatch
+        XCTAssertTrue(scope.waitForExistence(timeout: 30))
+        scope.tap()
+        let example = app.buttons["约 3:16"].firstMatch
+        XCTAssertTrue(example.waitForExistence(timeout: 10))
+        example.tap()
+        let passage = app.buttons["passage.43:3:16"].firstMatch
+        XCTAssertTrue(passage.waitForExistence(timeout: 30))
+        passage.tap()
+        XCTAssertFalse(app.segmentedControls["detail.related.scope"].exists)
+        let related = app.buttons["Related Passages"].firstMatch
+        if !related.isHittable { app.swipeUp() }
+        XCTAssertTrue(related.isHittable)
+        related.tap()
+        XCTAssertTrue(app.segmentedControls["detail.related.scope"].waitForExistence(timeout: 30))
+        if !app.buttons["detail.editNote"].isHittable { app.swipeDown() }
+        app.buttons["detail.editNote"].tap()
+        let note = app.textViews["note.text"]
+        XCTAssertTrue(note.waitForExistence(timeout: 10))
+        note.tap()
+        note.typeText("offline study")
+        let tags = app.textFields["note.tags"]
+        tags.tap(); tags.typeText("study, study")
+        app.buttons["note.save"].tap()
+        if app.alerts.firstMatch.waitForExistence(timeout: 3) { app.alerts.firstMatch.buttons["Done"].tap() }
+        let read = app.buttons["detail.readChapter"].firstMatch
+        XCTAssertTrue(read.waitForExistence(timeout: 10))
+        read.tap()
+        XCTAssertTrue(app.buttons["reader.highlight"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["reader.parallel"].exists)
+        selectTab("Saved", app: app)
+        XCTAssertTrue(app.staticTexts["offline study"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["saved.backup"].exists)
+        let bookmark = app.buttons["Remove bookmark"].firstMatch
+        if bookmark.isHittable { bookmark.tap() }
+    }
+
     func testThreeLanguagesLaunchSearchReadAndSettings() throws {
         for (language, read, settings, name) in [("en", "Read", "Settings", "YanJing"), ("zh-Hans", "阅读", "设置", "盐筋"), ("zh-Hant", "閱讀", "設置", "盐筋")] {
             let app = XCUIApplication()
@@ -51,6 +92,17 @@ final class AppFlowTests: XCTestCase {
             for _ in 0..<9 { app.buttons["rosary.next"].tap() }
             XCTAssertTrue(app.staticTexts["rosary.repetition"].waitForExistence(timeout: 10))
             capture("\(language)-rosary", app: app)
+            if language == "en" {
+                let reference = app.buttons["rosary.passage"]
+                XCTAssertTrue(reference.waitForExistence(timeout: 10))
+                reference.tap()
+                let read = app.buttons["rosary.passage.reader"]
+                XCTAssertTrue(read.waitForExistence(timeout: 20))
+                read.tap()
+                XCTAssertTrue(app.buttons["reader.highlight"].waitForExistence(timeout: 20))
+                selectTab(devotions, app: app)
+                XCTAssertTrue(app.staticTexts["rosary.repetition"].waitForExistence(timeout: 10))
+            }
             app.terminate()
             app.launch()
             selectTab(devotions, app: app)

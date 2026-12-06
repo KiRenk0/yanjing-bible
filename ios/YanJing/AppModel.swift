@@ -23,8 +23,10 @@ enum AppLanguage: String, CaseIterable, Identifiable {
     @Published var version: TextVersion
     @Published var modes: Set<SearchMode> { didSet { defaults.set(modes.map(\.rawValue), forKey: "modes") } }
     @Published var testament = 0
+    @Published private(set) var allTexts = false
     @Published var query = ""
     @Published var hits: [SearchHit] = []
+    @Published private(set) var groups: [SearchGroup] = []
     @Published var loading = true
     @Published var searching = false
     @Published var semanticUnavailable = false
@@ -34,6 +36,10 @@ enum AppLanguage: String, CaseIterable, Identifiable {
     @Published var readerBook: Int
     @Published var readerChapter: Int
     @Published var readerVerses: [Verse] = []
+    @Published private(set) var readerHighlight: VerseKey?
+    @Published private(set) var readerJump = 0
+    @Published private(set) var parallelVersion: TextVersion?
+    @Published private(set) var parallel: [VerseKey: [Verse]]?
     @Published var books: [BookInfo] = []
     @Published var chapterCounts: [Int: Int] = [:]
     @Published var selection: SavedPassage?
@@ -43,6 +49,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
     private let defaults: UserDefaults
     private var work: Task<Void, Never>?
     private var searchWork: Task<Void, Never>?
+    private var parallelWork: Task<Void, Never>?
 
     init(defaults: UserDefaults = .standard, root: URL? = nil) {
         self.defaults = defaults
@@ -81,12 +88,37 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         return "\(bookName(book)) \(chapter)" + (title.isEmpty ? "" : " · \(title)")
     }
     private func positionID(_ version: TextVersion) -> String { version.id == "vulgate" ? "vulgate" : version.index }
-    func load(_ next: TextVersion? = nil) {
-        work?.cancel(); searchWork?.cancel()
+    func versionsForSearch() -> [TextVersion] {
+        [preferredVersion("bible"), preferredVersion("quran")] + TextVersion.all.filter(\.isClassical)
+    }
+    func preferredVersion(_ group: String) -> TextVersion {
+        if version.group == group { return version }
+        let stored = defaults.string(forKey: "version.\(group)")
+        if let selected = TextVersion.all.first(where: { $0.id == stored && $0.group == group }) { return selected }
+        if group == "quran" { return TextVersion.find("quran_zh") }
+        return TextVersion.find(language.resolved == "en" ? "kjv" : language.resolved == "zh-Hant" ? "cuvt" : "cuvs")
+    }
+    func groupTitle(_ version: TextVersion) -> String {
+        version.isClassical ? bookName(version.defaultBook) : text("group.\(version.group)")
+    }
+    func searchScope(_ all: Bool) {
+        guard all != allTexts else { return }
+        allTexts = all; hits = []; groups = []; search()
+    }
+    func chooseVersion(_ version: TextVersion) {
+        if tab == "search" { allTexts = false }
+        load(version)
+    }
+    func load(_ next: TextVersion? = nil, target: VerseKey? = nil) {
+        work?.cancel(); searchWork?.cancel(); parallelWork?.cancel()
         if !loading { defaults.set([readerBook, readerChapter], forKey: "position.\(positionID(version))") }
         if let next { if version.group != next.group || version.isClassical { testament = 0 }; version = next }
         defaults.set(version.id, forKey: "version")
-        loading = true; searching = false; errorKey = nil; hits = []; readerVerses = []
+        defaults.set(version.id, forKey: "version.\(version.group)")
+        let storedParallel = defaults.string(forKey: "parallel.\(version.group)")
+        parallelVersion = TextVersion.all.first { $0.id == storedParallel && $0.group == version.group && $0 != version }
+        readerHighlight = target
+        loading = true; searching = false; errorKey = nil; hits = []; groups = []; readerVerses = []; parallel = nil
         let snapshot = version
         work = Task {
             do {
@@ -94,10 +126,13 @@ enum AppLanguage: String, CaseIterable, Identifiable {
                 try Task.checkCancellation()
                 chapterCounts = Dictionary(grouping: all, by: { $0.key.book }).mapValues { $0.map(\.key.chapter).max() ?? 1 }
                 let position = defaults.array(forKey: "position.\(positionID(snapshot))") as? [Int]
-                readerBook = position?.first.flatMap { chapterCounts[$0] != nil ? $0 : nil } ?? snapshot.defaultBook
-                readerChapter = min(max(1, position?.last ?? 1), chapterCounts[readerBook] ?? 1)
+                readerBook = (target?.book ?? position?.first).flatMap { chapterCounts[$0] != nil ? $0 : nil } ?? snapshot.defaultBook
+                readerChapter = min(max(1, target?.chapter ?? position?.last ?? 1), chapterCounts[readerBook] ?? 1)
                 readerVerses = all.filter { $0.key.book == readerBook && $0.key.chapter == readerChapter }
+                defaults.set([readerBook, readerChapter], forKey: "position.\(positionID(snapshot))")
                 loading = false
+                readerJump += 1
+                refreshParallel()
                 search()
             } catch is CancellationError { }
             catch { loading = false; errorKey = "error.library" }
@@ -105,17 +140,20 @@ enum AppLanguage: String, CaseIterable, Identifiable {
     }
     func search(debounce: Bool = false) {
         searchWork?.cancel()
-        guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { hits = []; searching = false; semanticUnavailable = false; return }
+        guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { hits = []; groups = []; searching = false; semanticUnavailable = false; return }
         guard !loading else { return }
-        if query.count > 200 { searching = false; hits = []; errorKey = "error.queryLength"; return }
+        if query.count > 200 { searching = false; hits = []; groups = []; errorKey = "error.queryLength"; return }
         let raw = query, snapshot = version, selectedModes = modes, filter = testament
+        let versions = allTexts ? versionsForSearch() : nil
         searching = true; errorKey = nil; semanticUnavailable = false
         searchWork = Task {
             do {
                 if debounce { try await Task.sleep(for: .milliseconds(300)) }
-                let result = try await library.search(raw, version: snapshot, modes: selectedModes, testament: filter)
+                let result: SearchResult
+                if let versions { result = try await library.searchAll(raw, versions: versions, modes: selectedModes) }
+                else { result = try await library.search(raw, version: snapshot, modes: selectedModes, testament: filter) }
                 try Task.checkCancellation()
-                hits = result.hits; semanticUnavailable = result.semanticUnavailable; searching = false
+                hits = result.hits; groups = result.groups; semanticUnavailable = result.semanticUnavailable; searching = false
             } catch is CancellationError { }
             catch { searching = false; errorKey = "error.search" }
         }
@@ -125,34 +163,101 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         if !value.isEmpty { history = Array(([value] + history.filter { $0 != value }).prefix(12)); defaults.set(history, forKey: "history") }
         search()
     }
-    func read(book: Int, chapter: Int) {
+    func read(book: Int, chapter: Int, highlightVerse: Int? = nil) {
         guard let count = chapterCounts[book], (1...count).contains(chapter) else { return }
-        work?.cancel()
+        work?.cancel(); parallelWork?.cancel()
         readerBook = book; readerChapter = chapter
+        readerHighlight = highlightVerse.map { VerseKey(book, chapter, $0) }
+        parallel = nil
         defaults.set([book, chapter], forKey: "position.\(positionID(version))")
         let snapshot = version
         work = Task {
-            do { let verses = try await library.chapter(snapshot, book: book, chapter: chapter); try Task.checkCancellation(); readerVerses = verses }
+            do {
+                let verses = try await library.chapter(snapshot, book: book, chapter: chapter)
+                try Task.checkCancellation()
+                readerVerses = verses
+                readerJump += 1
+                refreshParallel()
+            }
             catch is CancellationError { }
             catch { errorKey = "error.library" }
         }
     }
+    func clearHighlight() { readerHighlight = nil }
+
+    func chooseParallel(_ peer: TextVersion?) {
+        guard !version.isClassical, peer == nil || (peer?.group == version.group && peer != version) else { return }
+        defaults.set(peer?.id, forKey: "parallel.\(version.group)")
+        parallelVersion = peer; parallel = nil
+        refreshParallel()
+    }
+    private func refreshParallel() {
+        parallelWork?.cancel()
+        guard let target = parallelVersion, !readerVerses.isEmpty else { return }
+        let source = version, keys = readerVerses.map(\.key)
+        parallelWork = Task {
+            do {
+                let matches = try await library.parallelVerses(source, target: target, keys: keys)
+                try Task.checkCancellation()
+                parallel = matches
+            } catch is CancellationError { }
+            catch { parallel = [:] }
+        }
+    }
+
     func isSaved(_ verse: Verse, _ version: TextVersion) -> Bool { saved.contains { $0.verse.key == verse.key && $0.versionID == version.id } }
     func toggleSave(_ verse: Verse, _ version: TextVersion) {
         if isSaved(verse, version) { saved.removeAll { $0.verse.key == verse.key && $0.versionID == version.id } }
         else { saved.insert(SavedPassage(versionID: version.id, verse: verse, date: .now), at: 0) }
+        persistSaved()
+    }
+    private func persistSaved() {
         if let bytes = try? JSONEncoder().encode(saved) { defaults.set(bytes, forKey: "saved") }
+    }
+    func editSaved(_ passage: SavedPassage, note: String, tags: [String]) -> Bool {
+        let index = saved.firstIndex { $0.id == passage.id }
+        let now = Date.now
+        var updated = index.map { saved[$0] } ?? SavedPassage(versionID: passage.versionID, verse: passage.verse, date: now)
+        let clippedNote = SavedBackup.note(note)
+        let updatedAt = max(updated.updatedAt, SavedBackup.milliseconds(now))
+        let noteUpdatedAt = updated.note == clippedNote ? updated.effectiveNoteUpdatedAt : updatedAt
+        updated.note = clippedNote
+        updated.tags = SavedBackup.tags(tags)
+        updated.updatedAt = updatedAt
+        updated.noteUpdatedAt = noteUpdatedAt == updatedAt ? nil : noteUpdatedAt
+        if let index { saved[index] = updated } else { saved.insert(updated, at: 0) }
+        persistSaved()
+        return index == nil
+    }
+    func saveRange(_ verses: [Verse], _ version: TextVersion) {
+        let additions = verses.filter { !isSaved($0, version) }.map { SavedPassage(versionID: version.id, verse: $0, date: .now) }
+        saved.insert(contentsOf: additions, at: 0)
+        persistSaved()
+    }
+    func validateBackup(_ candidate: BackupPreview) async throws -> BackupPreview {
+        var bundled: [String: [VerseKey: Verse]] = [:]
+        for (id, items) in Dictionary(grouping: candidate.items, by: \.versionID) {
+            bundled[id] = try await library.versesAt(TextVersion.find(id), keys: Set(items.map(\.verse.key)))
+        }
+        // Keep imported notes attached to the bundled text for the validated version and key.
+        let valid = candidate.items.compactMap { item -> SavedPassage? in
+            guard let verse = bundled[item.versionID]?[item.verse.key] else { return nil }
+            return SavedPassage(versionID: item.versionID, verse: verse, date: item.date, note: item.note,
+                                tags: item.tags, savedAt: item.savedAt, updatedAt: item.updatedAt, noteUpdatedAt: item.noteUpdatedAt)
+        }
+        return BackupPreview(items: valid, skipped: candidate.skipped + candidate.items.count - valid.count)
+    }
+    func mergeBackup(_ preview: BackupPreview) {
+        saved = SavedBackup.merge(saved, preview)
+        persistSaved()
     }
     func clearHistory() { history = []; defaults.removeObject(forKey: "history") }
     func openInReader(_ passage: SavedPassage) {
-        work?.cancel(); searchWork?.cancel()
-        defaults.set([readerBook, readerChapter], forKey: "position.\(positionID(version))")
-        version = TextVersion.find(passage.versionID)
-        defaults.set(version.id, forKey: "version")
-        defaults.set([passage.verse.key.book, passage.verse.key.chapter], forKey: "position.\(positionID(version))")
+        let target = TextVersion.find(passage.versionID), key = passage.verse.key
+        selection = nil
         tab = "read"
-        readerBook = passage.verse.key.book; readerChapter = passage.verse.key.chapter
-        load()
+        if target == version && !loading { read(book: key.book, chapter: key.chapter, highlightVerse: key.verse) }
+        else { load(target, target: key) }
     }
     func exported(_ verse: Verse, _ version: TextVersion) -> String { "\(verse.text)\n— \(reference(verse.key)) · \(versionTitle(version))\n\(version.credit)" }
     func legalText() -> String { (try? String(contentsOf: root.appendingPathComponent("Licenses.txt"), encoding: .utf8)) ?? text("error.library") }

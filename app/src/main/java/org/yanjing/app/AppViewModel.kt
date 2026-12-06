@@ -4,6 +4,7 @@ import org.yanjing.app.i18n.tr
 import org.yanjing.app.R
 
 import android.app.Application
+import java.io.InputStream
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.*
@@ -20,11 +21,14 @@ data class AppState(
     val version: BibleVersion = BibleVersion.CUVS,
     val query: String = "", val modes: Set<SearchMode> = setOf(SearchMode.SEMANTIC, SearchMode.EXPRESSION),
     val testament: Testament = Testament.ALL,
+    val allTexts: Boolean = false,
     val response: SearchResponse = SearchResponse(emptyList(), 0),
     val loading: Boolean = true, val searching: Boolean = false, val error: String? = null,
-    val saved: List<SavedVerse> = emptyList(), val history: List<String> = emptyList(),
+    val saved: List<SavedVerse> = emptyList(), val savedReady: Boolean = false, val history: List<String> = emptyList(),
     val readerBook: Int = 43, val readerChapter: Int = 1, val chapterCount: Int = 21,
     val chapter: List<Verse> = emptyList(), val detail: DetailState? = null,
+    val readerHighlight: Int? = null, val readerJump: Int = 0,
+    val parallelVersion: BibleVersion? = null, val parallel: Map<VerseKey, List<Verse>>? = null,
     val appearance: Appearance = Appearance.SYSTEM, val dynamicColor: Boolean = true,
     val fontSize: Float = 18f, val counts: Map<String, Int> = emptyMap()
 )
@@ -40,6 +44,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private var loadJob: Job? = null
     private var searchJob: Job? = null
     private var detailJob: Job? = null
+    private var parallelJob: Job? = null
 
     init {
         val version = BibleVersion.entries.firstOrNull { it.id == repository.setting("version", "cuvs") } ?: BibleVersion.CUVS
@@ -53,8 +58,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         loadVersion(version)
     }
 
-    fun loadVersion(version: BibleVersion) {
+    fun loadVersion(version: BibleVersion) = loadVersion(version, null)
+
+    private fun loadVersion(version: BibleVersion, target: VerseKey?) {
         searchJob?.cancel(); loadJob?.cancel(); closeDetail(); engine = null
+        parallelJob?.cancel()
         val previous = mutable.value
         val changingScripture = previous.version.corpusId != version.corpusId
         val changingSearchScope = previous.version.scripture != version.scripture || (version.isClassical && previous.version != version)
@@ -65,24 +73,29 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val book = if (changingScripture) repository.setting("readerBook-${version.corpusId}", version.defaultBook.toString()).toIntOrNull()?.takeIf(version::acceptsBook) ?: version.defaultBook
             else previous.readerBook.takeIf(version::acceptsBook) ?: version.defaultBook
         val chapter = if (changingScripture) repository.setting("readerChapter-${version.corpusId}", "1").toIntOrNull()?.coerceAtLeast(1) ?: 1 else previous.readerChapter
-        mutable.update { it.copy(version = version, readerBook = book, readerChapter = chapter, testament = if (changingSearchScope) Testament.ALL else it.testament,
+        mutable.update { it.copy(version = version, readerBook = target?.book ?: book, readerChapter = target?.chapter ?: chapter, testament = if (changingSearchScope) Testament.ALL else it.testament,
+            readerHighlight = target?.verse, readerJump = it.readerJump + 1, parallelVersion = preferredParallel(version), parallel = null,
             loading = true, searching = false, error = null, response = SearchResponse(emptyList(),0), chapter = emptyList()) }
         repository.setting("version", version.id, true)
         repository.setting("version-${version.scripture.name}", version.id, true)
         loadJob = viewModelScope.launch {
             try {
+                if (!mutable.value.savedReady) {
+                    val saved = withContext(Dispatchers.IO) { repository.saved() }
+                    mutable.update { if (it.savedReady) it else it.copy(saved = saved, savedReady = true) }
+                }
                 val loaded = repository.load(version)
-                val saved = withContext(Dispatchers.IO) { repository.saved() }
                 val counts = withContext(Dispatchers.IO) { repository.counts() }
                 ensureActive()
                 engine = loaded
                 val s = mutable.value
                 val count = loaded.chapters(s.readerBook)
                 val chapter = s.readerChapter.coerceIn(1, count.coerceAtLeast(1))
-                mutable.update { it.copy(loading = false, saved = saved, history = repository.history(), counts = counts,
+                mutable.update { it.copy(loading = false, history = repository.history(), counts = counts,
                     chapterCount = count, readerChapter = chapter, chapter = loaded.chapter(s.readerBook, chapter)) }
                 repository.setting("readerBook", s.readerBook.toString(), true)
                 repository.setting("readerChapter", chapter.toString(), true)
+                refreshParallel()
                 searchNow(false)
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { mutable.update { it.copy(loading = false, error = tr(R.string.ui_b8aa78a241)) } }
@@ -93,10 +106,19 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         searchNow(true)
     }
     fun scripture(value: Scripture) {
-        if (value == mutable.value.version.scripture) return
+        if (value == mutable.value.version.scripture) { allTexts(false); return }
         val fallback = when (value) { Scripture.BIBLE -> BibleVersion.CUVS; Scripture.QURAN -> BibleVersion.QURAN_ZH; Scripture.ANALECTS -> BibleVersion.ANALECTS; Scripture.BUDDHISM -> BibleVersion.HEART_SUTRA; Scripture.TAOISM -> BibleVersion.TAO_TE_CHING }
         val remembered = repository.setting("version-${value.name}", fallback.id)
-        loadVersion(BibleVersion.entries.firstOrNull { it.id == remembered && it.scripture == value } ?: fallback)
+        searchVersion(BibleVersion.entries.firstOrNull { it.id == remembered && it.scripture == value } ?: fallback)
+    }
+    fun searchVersion(value: BibleVersion) {
+        mutable.update { it.copy(allTexts = false) }
+        loadVersion(value)
+    }
+    fun allTexts(value: Boolean) {
+        if (value == mutable.value.allTexts) return
+        mutable.update { it.copy(allTexts = value, response = SearchResponse(emptyList(), 0)) }
+        searchNow(false)
     }
     fun modes(value: Set<SearchMode>) {
         if (value.isEmpty()) return
@@ -126,7 +148,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 if (debounce) delay(240)
                 val response = withContext(Dispatchers.Default) {
-                    HybridSearch(repository.normalizer, semantic::search).search(snapshot.query, snapshot.modes, currentEngine, snapshot.testament)
+                    if (snapshot.allTexts) semantic.searchAll(snapshot.query, snapshot.modes, repository)
+                    else HybridSearch(repository.normalizer, semantic::search).search(snapshot.query, snapshot.modes, currentEngine, snapshot.testament)
                 }
                 ensureActive()
                 mutable.update { it.copy(response = response, searching = false) }
@@ -136,26 +159,105 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun clearHistory() { repository.setHistory(emptyList()); mutable.update { it.copy(history = emptyList()) } }
     fun toggleSave(verse: Verse, version: BibleVersion = mutable.value.version) {
-        val item = SavedVerse(version, verse)
-        val saved = if (mutable.value.saved.any { it.id == item.id }) mutable.value.saved.filterNot { it.id == item.id }
-        else listOf(item) + mutable.value.saved
-        repository.save(saved)
-        mutable.update { it.copy(saved = saved) }
+        val item = SavedVerse(version, verse, savedAt = System.currentTimeMillis())
+        val current = savedBeforeWrite()
+        val saved = if (current.any { it.id == item.id }) current.filterNot { it.id == item.id }
+        else listOf(item) + current
+        persistSaved(saved)
     }
-    fun read(book: Int, chapter: Int) {
+    private fun savedBeforeWrite(): List<SavedVerse> =
+        if (mutable.value.savedReady) mutable.value.saved else repository.saved()
+
+    private fun persistSaved(saved: List<SavedVerse>) {
+        repository.save(saved)
+        mutable.update { it.copy(saved = saved, savedReady = true) }
+    }
+    fun updateNote(verse: Verse, version: BibleVersion, note: String, tags: List<String>): Boolean {
+        val now = System.currentTimeMillis()
+        val items = savedBeforeWrite()
+        val id = "${version.id}/${verse.key.encoded}"
+        val existing = items.firstOrNull { it.id == id }
+        val clippedNote = SavedBackup.note(note)
+        val updatedAt = maxOf(now, existing?.updatedAt ?: now)
+        val noteUpdatedAt = existing?.takeIf { it.note == clippedNote }?.effectiveNoteUpdatedAt ?: updatedAt
+        val item = (existing ?: SavedVerse(version, verse, savedAt = now))
+            .copy(note = clippedNote, tags = SavedBackup.tags(tags), updatedAt = updatedAt,
+                noteUpdatedAt = noteUpdatedAt.takeIf { it != updatedAt })
+        persistSaved(if (existing == null) listOf(item) + items else items.map { if (it.id == id) item else it })
+        return existing == null
+    }
+    fun saveRange(verses: List<Verse>, version: BibleVersion) {
+        val existing = savedBeforeWrite()
+        val ids = existing.map { it.id }.toSet()
+        val now = System.currentTimeMillis()
+        persistSaved(verses.map { SavedVerse(version, it, savedAt = now) }.filter { it.id !in ids } + existing)
+    }
+    fun filteredSaved(scripture: Scripture?, tag: String?, query: String): List<SavedVerse> =
+        SavedBackup.filter(mutable.value.saved, scripture, tag, query, repository.normalizer)
+
+    suspend fun previewBackup(input: InputStream): BackupPreview = withContext(Dispatchers.IO) {
+        repository.validateBackup(SavedBackup.decode(input, repository.normalizer))
+    }
+    fun mergeBackup(backup: BackupPreview) = persistSaved(SavedBackup.merge(savedBeforeWrite(), backup))
+
+    fun openInReader(key: VerseKey, version: BibleVersion) {
+        if (mutable.value.version != version || engine == null) loadVersion(version, key)
+        else read(key.book, key.chapter, key.verse)
+    }
+
+    fun read(book: Int, chapter: Int) = read(book, chapter, null)
+
+    fun read(book: Int, chapter: Int, highlightVerse: Int?) {
         if (!mutable.value.version.acceptsBook(book)) return
         val currentEngine = engine
         if (currentEngine == null) {
-            mutable.update { it.copy(readerBook = book, readerChapter = chapter.coerceAtLeast(1)) }
+            mutable.update { it.copy(readerBook = book, readerChapter = chapter.coerceAtLeast(1), readerHighlight = highlightVerse, readerJump = it.readerJump + 1) }
             repository.setting("readerBook", book.toString(), true)
             repository.setting("readerChapter", chapter.coerceAtLeast(1).toString(), true)
             return
         }
         val count = currentEngine.chapters(book)
         val selectedChapter = chapter.coerceIn(1, count.coerceAtLeast(1))
-        mutable.update { it.copy(readerBook = book, readerChapter = selectedChapter, chapterCount = count, chapter = currentEngine.chapter(book, selectedChapter)) }
+        mutable.update { it.copy(readerBook = book, readerChapter = selectedChapter, chapterCount = count, chapter = currentEngine.chapter(book, selectedChapter),
+            readerHighlight = highlightVerse, readerJump = it.readerJump + 1, parallel = null) }
         repository.setting("readerBook", book.toString(), true)
         repository.setting("readerChapter", selectedChapter.toString(), true)
+        refreshParallel()
+    }
+    fun clearHighlight() { mutable.update { it.copy(readerHighlight = null) } }
+
+    private fun preferredParallel(source: BibleVersion): BibleVersion? =
+        source.peers.firstOrNull { it != source && it.id == repository.setting("parallel-${source.scripture.name}", "") }
+
+    fun parallelVersion(target: BibleVersion?) {
+        val source = mutable.value.version
+        if (target != null && (target !in source.peers || target == source)) return
+        repository.setting("parallel-${source.scripture.name}", target?.id.orEmpty(), true)
+        mutable.update { it.copy(parallelVersion = target, parallel = null) }
+        refreshParallel()
+    }
+
+    private fun refreshParallel() {
+        parallelJob?.cancel()
+        val snapshot = mutable.value
+        val target = snapshot.parallelVersion ?: return
+        if (snapshot.chapter.isEmpty()) return
+        parallelJob = viewModelScope.launch {
+            try {
+                val aligned = repository.parallelVerses(snapshot.version, target, snapshot.chapter.map { it.key })
+                ensureActive()
+                mutable.update { it.copy(parallel = aligned) }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { mutable.update { it.copy(parallel = emptyMap()) } }
+        }
+    }
+
+    suspend fun related(detail: DetailState, across: Boolean): List<SearchGroup>? =
+        semantic.related(detail.version, detail.key, across, repository)
+
+    suspend fun devotionPassage(passage: RosaryPassage): Pair<BibleVersion, List<Verse>> {
+        val version = repository.preferredVersion(Scripture.BIBLE, BibleVersion.CUVS)
+        return version to repository.canonicalPassage(version, passage.keys)
     }
     fun openDetail(verse: Verse, version: BibleVersion = mutable.value.version) {
         detailJob?.cancel()

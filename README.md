@@ -2,6 +2,12 @@
 
 原生 Android 与 Swift / SwiftUI iOS 应用。输入日常想说的话，找意思相近的真实经文，再读上下文与版本对照。Android 使用官方 **Material 3 Expressive**，iOS 使用 Apple 原生导航、搜索、表单与 Liquid Glass 系统控件。两端支持英语、简体中文与繁体中文界面。
 
+## v1.9.0：跨经典检索、相近经文、笔记备份与对照阅读
+
+两端新增 **「全部经典」搜索**（单次离线句意编码检索全部经典并按经典分组，优先匹配精确出处、句意不可用时自动回退文本匹配）、经文详情 **「相近经文」**（支持同经典与跨经典检索，明确标明仅供参考、非教义等同）、**收藏笔记与标签筛选**（兼容旧版收藏，支持跨平台离线 JSON 备份预览与合并及 Markdown 学习笔记导出）、阅读页 **「对照阅读」**（通过 CrossWire 分节表对齐拉丁文并标明无对应节），以及 **玫瑰经奥迹经文离线预览与整段收藏**。完整说明见 [Release notes](docs/release-1.9.0.md)。
+
+提供 `yanjing-1.9.0-arm64-v8a.apk`、通用 `yanjing-1.9.0.apk` 与 `yanjing-1.9.0-ios-unsigned.ipa`。Android 保持原签名，可覆盖升级。iOS 沿用本机签名侧载方式，最低 iOS 18；未签名 IPA 不能直接点击安装。继续执行两端现有与新增回归及打包资源验证；未进行物理设备测试。
+
 ## v1.8.0：读经、玫瑰经与祷词
 
 两端新增独立的 **「读经」入口**，内置玫瑰经欢喜、光明、痛苦、荣福四组五端，二十个奥迹各附出处与简短默想；按本机日期推荐，也可自由选择。逐步诵念显示当前祷文、每端十遍圣母经的计数及总进度，支持前进、后退和确认后重置。四组分别保存本机进度，重启后可继续。
@@ -129,7 +135,7 @@ python scripts/prepare-semantic.py --corpus quran
 
 ## 安装与搜索
 
-Android 8.0（API 26）及以上。前往 [GitHub Release](https://github.com/KiRenk0/yanjing-bible/releases/latest)：ARM64 手机可选 `yanjing-1.8.0-arm64-v8a.apk`；其他设备或不确定时选 `yanjing-1.8.0.apk` 通用包。iPhone / iPad 请下载 `yanjing-1.8.0-ios-unsigned.ipa` 并按 [侧载说明](ios/README.md) 在本机签名安装。无需登录，所有文本和模型已内置，可离线使用。
+Android 8.0（API 26）及以上。前往 [GitHub Release](https://github.com/KiRenk0/yanjing-bible/releases/latest)：ARM64 手机可选 `yanjing-1.9.0-arm64-v8a.apk`；其他设备或不确定时选 `yanjing-1.9.0.apk` 通用包。iPhone / iPad 请下载 `yanjing-1.9.0-ios-unsigned.ipa` 并按 [侧载说明](ios/README.md) 在本机签名安装。无需登录，所有文本和模型已内置，可离线使用。
 
 搜索栏旁的设置按钮可**多选**搜索模式，至少保留一种，选择会保存在本机。默认同时启用句意搜索和日常表达。
 

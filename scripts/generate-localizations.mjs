@@ -15,7 +15,7 @@ const classics=JSON.parse(read('app/src/main/assets/classics/manifest.json')).wo
 const catalog=[...names.map((zh,i)=>({id:i+1,zh,en:english[i]})),...latin.map(b=>({id:b.book,zh:b.title,en:b.english})),{id:67,zh:'古兰经',en:'Quran'},{id:68,zh:'论语',en:'Analects'},...classics.map(w=>({id:w.book,zh:w.title,en:ios['version.'+w.id][0].split(' · ')[0]}))];
 for(const [qualifier,language] of [['values','en'],['values-zh-rCN','zh-Hans'],['values-zh-rTW','zh-Hant']]) {
   const target=path.join(root,'app/src/main/res',qualifier);fs.mkdirSync(target,{recursive:true});
-  const value=record=>language==='en'?record.en:language==='zh-Hant'?traditional(record.source):record.source;
+  const value=record=>language==='en'?record.en:language==='zh-Hant'?(record.zhHant??traditional(record.source)):record.source;
   const lines=android.map(record=>`    <string name="${record.key}">${xml(value(record))}</string>`);
   lines.unshift(`    <string name="app_name">${language==='en'?'YanJing':'盐筋'}</string>`);
   lines.push('    <string-array name="book_names">',...(language==='en'?english:language==='zh-Hant'?names.map(traditional):names).map(name=>`        <item>${xml(name)}</item>`),'    </string-array>');

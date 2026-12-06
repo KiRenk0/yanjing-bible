@@ -9,8 +9,8 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
 BUILD = ROOT / 'ios/build'
-ipa = BUILD / 'yanjing-1.8.0-ios-unsigned.ipa'
-simulator = BUILD / 'yanjing-1.8.0-ios-simulator.zip'
+ipa = BUILD / 'yanjing-1.9.0-ios-unsigned.ipa'
+simulator = BUILD / 'yanjing-1.9.0-ios-simulator.zip'
 summary = json.loads(subprocess.check_output(['xcrun','xcresulttool','get','test-results','summary','--path',str(BUILD / 'Tests.xcresult')],text=True))
 assert summary['failedTests'] == 0 and summary['passedTests'] >= 10, summary
 sha = lambda data: hashlib.sha256(data).hexdigest()
@@ -18,8 +18,8 @@ prefix = 'Payload/YanJing.app/'
 with zipfile.ZipFile(ipa) as archive:
     info = plistlib.loads(archive.read(prefix + 'Info.plist'))
     assert info['CFBundleIdentifier'] == 'org.yanjing.app'
-    assert info['CFBundleShortVersionString'] == '1.8.0'
-    assert info['CFBundleVersion'] == '14'
+    assert info['CFBundleShortVersionString'] == '1.9.0'
+    assert info['CFBundleVersion'] == '15'
     assert info['MinimumOSVersion'] == '18.0'
     assert set(info['CFBundleLocalizations']) == {'en','zh-Hans','zh-Hant'}
     assert 'UILaunchScreen' in info
@@ -40,7 +40,7 @@ with zipfile.ZipFile(ipa) as archive:
     assert sum(len(s['mysteries']) for s in devotions['sets']) == 20
     assert devotions_bytes == (ROOT / 'app/src/main/assets/devotions/catalog.json').read_bytes()
 report = {
-    'version': '1.8.0', 'build': 14,
+    'version': '1.9.0', 'build': 15,
     'sourceCommit': subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),
     'xcode': subprocess.check_output(['xcodebuild','-version'],text=True).strip(),
     'tests': summary['passedTests'], 'failures': summary['failedTests'],

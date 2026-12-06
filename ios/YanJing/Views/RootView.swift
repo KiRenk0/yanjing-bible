@@ -41,7 +41,7 @@ struct VersionPicker: View {
                 ForEach(["bible", "quran", "confucian", "buddhist", "taoist"], id: \.self) { group in
                     Section(model.text("group.\(group)")) {
                         ForEach(TextVersion.all.filter { $0.group == group }) { version in
-                            Button { model.load(version); dismiss() } label: {
+                            Button { model.chooseVersion(version); dismiss() } label: {
                                 HStack { Text(model.versionTitle(version)).foregroundStyle(.primary); Spacer(); if model.version == version { Image(systemName: "checkmark").accessibilityLabel(model.text("selected")) } }
                             }.accessibilityIdentifier("version.\(version.id)")
                         }
@@ -63,7 +63,8 @@ struct PassageText: View {
         Text(verse.text)
             .font(.system(size: model.fontSize * scale, design: .serif))
             .lineSpacing(version.isRTL ? 12 : 8)
-            .frame(maxWidth: .infinity, alignment: version.isRTL ? .trailing : .leading)
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .environment(\.layoutDirection, version.isRTL ? .rightToLeft : .leftToRight)
             .textSelection(.enabled)
     }
@@ -74,6 +75,7 @@ struct PassageRow: View {
     let verse: Verse
     let version: TextVersion
     var modes: Set<SearchMode> = []
+    var onOpen: (() -> Void)?
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
@@ -102,5 +104,8 @@ struct PassageRow: View {
             ShareLink(item: model.exported(verse, version)) { Label(model.text("share"), systemImage: "square.and.arrow.up") }
         }
     }
-    private func open() { model.selection = SavedPassage(versionID: version.id, verse: verse, date: .now) }
+    private func open() {
+        if let onOpen { onOpen() }
+        else { model.selection = SavedPassage(versionID: version.id, verse: verse, date: .now) }
+    }
 }

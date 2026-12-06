@@ -88,6 +88,7 @@ struct RosaryView: View {
     let set: RosarySet
     @ObservedObject var store: DevotionStore
     @State private var restart = false
+    @State private var preview: RosaryPreview?
     private var steps: [RosaryStep] { catalog.steps(set) }
     private var position: Int { store.position(set) }
     private var step: RosaryStep? { steps.indices.contains(position) ? steps[position] : nil }
@@ -106,7 +107,13 @@ struct RosaryView: View {
                     Section {
                         VStack(alignment: .leading, spacing: 12) {
                             Text(phase(step)).font(.headline).foregroundStyle(.tint)
-                            if let mystery { Text(text(mystery.reference)).font(.subheadline).foregroundStyle(.secondary) }
+                            if let mystery {
+                                if let passage = mystery.passage {
+                                    Button(text(mystery.reference), systemImage: "book") {
+                                        preview = RosaryPreview(passage: passage, reference: text(mystery.reference))
+                                    }.buttonStyle(.borderless).accessibilityIdentifier("rosary.passage")
+                                } else { Text(text(mystery.reference)).font(.subheadline).foregroundStyle(.secondary) }
+                            }
                             if let title = prayer?.title ?? mystery?.title { Text(text(title)).font(.title2).fontDesign(.serif) }
                             if step.repetition > 0 { Text(model.text("devotions.repetition", step.repetition)).font(.title2.monospacedDigit()).accessibilityIdentifier("rosary.repetition") }
                             if step.optional { Text(model.text("devotions.optional")).font(.subheadline).foregroundStyle(.secondary) }
@@ -136,12 +143,73 @@ struct RosaryView: View {
             Button(model.text("cancel"), role: .cancel) { }
             Button(model.text("devotions.restart"), role: .destructive) { store.move(set, to: 0) }
         } message: { Text(model.text("devotions.restartHint")) }
+        .sheet(item: $preview) { PassagePreview(preview: $0) }
     }
     private func text(_ value: DevotionText) -> String { value.resolve(model.language.resolved) }
     private func phase(_ step: RosaryStep) -> String {
         if step.decade == 0 { return model.text("devotions.opening") }
         if let mystery { return model.text("devotions.mystery", step.decade) + " · " + text(mystery.title) }
         return model.text("devotions.closing")
+    }
+}
+
+private struct RosaryPreview: Identifiable {
+    let id = UUID()
+    let passage: RosaryPassage
+    let reference: String
+}
+
+private struct PassagePreview: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let preview: RosaryPreview
+    @State private var verses: [Verse]?
+    @State private var failed = false
+    @State private var saved = false
+    @State private var version: TextVersion?
+    var body: some View {
+        NavigationStack {
+            List {
+                Text(preview.reference).font(.headline)
+                if failed { Text(model.text("error.library")) }
+                else if let version, let verses {
+                    if let first = verses.first {
+                        Section {
+                            Text(model.versionTitle(version)).font(.subheadline).foregroundStyle(.tint)
+                            Text(version.credit).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                            PrayerActions(title: preview.reference, text: verses.map { model.exported($0, version) }.joined(separator: "\n\n"))
+                            Button(model.text(saved ? "saved" : "save.passage.range"), systemImage: "bookmark") {
+                                model.saveRange(verses, version); saved = true
+                            }.disabled(saved)
+                            Button(model.text("detail.readChapter"), systemImage: "book") {
+                                model.openInReader(SavedPassage(versionID: version.id, verse: first, date: .now))
+                                dismiss()
+                            }.accessibilityIdentifier("rosary.passage.reader")
+                        }
+                        Section {
+                            ForEach(verses) { verse in
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Text(model.reference(verse.key)).font(.caption).foregroundStyle(.tint)
+                                    PassageText(verse: verse, version: version)
+                                }.padding(.vertical, 4)
+                            }
+                        }
+                    } else { Text(model.text("preview.unavailable")) }
+                } else { ProgressView(model.text("loading")) }
+            }
+            .navigationTitle(model.text("passage.preview")).navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button(model.text("done")) { dismiss() } } }
+        }
+        .task {
+            let preferred = model.preferredVersion("bible")
+            do {
+                let result = try await model.library.canonicalPassage(preferred, keys: preview.passage.keys)
+                try Task.checkCancellation()
+                version = preferred
+                verses = result
+            } catch is CancellationError { }
+            catch { failed = true }
+        }
     }
 }
 

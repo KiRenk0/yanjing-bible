@@ -9,8 +9,6 @@ final class SemanticSearch {
     private let session: ORTSession
     private let tokenizer: WordPieceTokenizer
     private let root: URL
-    private var loadedIndex = ""
-    private var data = Data()
     init(root: URL) throws {
         self.root = root
         let model = root.appendingPathComponent("semantic/bge-small-zh-int8.onnx")
@@ -43,18 +41,60 @@ final class SemanticSearch {
     func nearest(_ text: String, index: String) throws -> [(VerseKey, Double)] {
         try Task.checkCancellation()
         let query = try embedding(text)
-        if loadedIndex != index {
-            data = try Data(contentsOf: root.appendingPathComponent("semantic/\(index).i8"), options: .mappedIfSafe)
-            loadedIndex = index
+        let ranked = try SemanticIndex.nearest(root: root, index: index, vectors: [query], limit: 80)
+        let threshold = max(SemanticIndex.minimum, (ranked.first?.1 ?? 1) - SemanticIndex.scoreGap)
+        return ranked.filter { $0.1 >= threshold }
+    }
+}
+
+enum SemanticIndex {
+    static let minimum = Double(Float(0.53))
+    static let scoreGap = Double(Float(0.10))
+
+    // All dequantized unit blocks are kept in source file order. Scoring uses
+    // the maximum cosine across every source and candidate block for a verse.
+    static func vectors(root: URL, index: String, keys: Set<VerseKey>) throws -> [[Float]] {
+        var result: [[Float]] = []
+        try scan(root: root, index: index) { key, inverse, bytes in
+            guard keys.contains(key) else { return }
+            var floats = [Float](repeating: 0, count: 512)
+            vDSP_vflt8(bytes, 1, &floats, 1, 512)
+            result.append(floats.map { $0 * inverse })
         }
+        return result
+    }
+
+    static func nearest(root: URL, index: String, vectors: [[Float]], excluded: Set<VerseKey> = [],
+                        limit: Int = 5, accepts: (VerseKey) -> Bool = { _ in true }) throws -> [(VerseKey, Double)] {
+        guard !vectors.isEmpty, vectors.allSatisfy({ $0.count == 512 && $0.allSatisfy(\.isFinite) }) else {
+            throw LibraryError.invalidData("query vector")
+        }
+        var best: [VerseKey: Double] = [:]
+        var floats = [Float](repeating: 0, count: 512)
+        try scan(root: root, index: index) { key, inverse, bytes in
+            guard !excluded.contains(key), accepts(key) else { return }
+            vDSP_vflt8(bytes, 1, &floats, 1, 512)
+            for query in vectors {
+                var dot: Float = 0
+                vDSP_dotpr(floats, 1, query, 1, &dot, 512)
+                let score = Double(min(1, max(-1, dot * inverse)))
+                if score >= minimum && score > best[key, default: -.infinity] { best[key] = score }
+            }
+        }
+        return best.sorted { left, right in
+            if left.value != right.value { return left.value > right.value }
+            return (left.key.book, left.key.chapter, left.key.verse) < (right.key.book, right.key.chapter, right.key.verse)
+        }.prefix(limit).map { ($0.key, $0.value) }
+    }
+
+    private static func scan(root: URL, index: String, visit: (VerseKey, Float, UnsafePointer<Int8>) -> Void) throws {
+        let data = try Data(contentsOf: root.appendingPathComponent("semantic/\(index).i8"), options: .alwaysMapped)
         guard data.count >= 20, String(data: data.prefix(8), encoding: .ascii) == "YJSEM001" else { throw LibraryError.invalidData("index header") }
-        return try data.withUnsafeBytes { buffer in
+        try data.withUnsafeBytes { buffer in
             let count = Int(UInt32(littleEndian: buffer.loadUnaligned(fromByteOffset: 8, as: UInt32.self)))
             let dimensions = UInt32(littleEndian: buffer.loadUnaligned(fromByteOffset: 12, as: UInt32.self))
             let tokens = UInt32(littleEndian: buffer.loadUnaligned(fromByteOffset: 16, as: UInt32.self))
             guard count > 0, count <= 60000, dimensions == 512, tokens == 256, data.count == 20 + count * 520 else { throw LibraryError.invalidData("index dimensions") }
-            var best: [VerseKey: Double] = [:]
-            var floats = [Float](repeating: 0, count: 512)
             for row in 0..<count {
                 if row % 128 == 0 { try Task.checkCancellation() }
                 let offset = 20 + row * 520
@@ -62,16 +102,10 @@ final class SemanticSearch {
                 let inverse = Float(bitPattern: UInt32(littleEndian: buffer.loadUnaligned(fromByteOffset: offset + 4, as: UInt32.self)))
                 guard inverse.isFinite, inverse > 0 else { throw LibraryError.invalidData("index norm") }
                 let bytes = buffer.baseAddress!.advanced(by: offset + 8).assumingMemoryBound(to: Int8.self)
-                vDSP_vflt8(bytes, 1, &floats, 1, 512)
-                var dot: Float = 0
-                vDSP_dotpr(floats, 1, query, 1, &dot, 512)
-                let score = Double(dot * inverse)
                 let key = VerseKey(encoded / 1_000_000, (encoded / 1000) % 1000, encoded % 1000)
-                if score > best[key, default: -.infinity] { best[key] = score }
+                visit(key, inverse, bytes)
             }
-            let ranked = best.sorted { $0.value > $1.value }
-            let threshold = max(0.53, (ranked.first?.value ?? 1) - 0.10)
-            return ranked.prefix(80).filter { $0.value >= threshold }.map { ($0.key, $0.value) }
+            try Task.checkCancellation()
         }
     }
 }

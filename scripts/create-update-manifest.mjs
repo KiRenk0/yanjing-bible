@@ -14,11 +14,11 @@ const sha256=crypto.createHash('sha256').update(bytes).digest('hex');
 const metadata={schema:1,applicationId:'org.yanjing.app',versionCode,versionName,minSdk:26,
   apkUrl:`https://github.com/KiRenk0/yanjing-bible/releases/download/v${versionName}/${apkName}`,
   size:bytes.length,sha256,
-  notes:'新增「读经」入口，内置玫瑰经四端、二十个奥迹和十二篇祷词。支持逐步诵念、十遍计数、各组进度保存、三种语言、复制与分享。提供 Android APK 和 iOS 未签名 IPA，Android 保持原签名可覆盖升级。',
+  notes:'新增全部经典跨库句意检索、相近经文（同经典／跨经典）、收藏个人笔记与标签筛选、跨端离线 JSON 备份合并与 Markdown 笔记导出、阅读对照译本及玫瑰经经文预览。提供 Android APK 与 iOS 未签名 IPA，Android 保持原签名可覆盖升级。',
   notesLocalized:{
-    en:'New offline Devotions tab with twenty Rosary mysteries, a step-by-step guide, Hail Mary counts, saved progress and twelve prayers. Supports English, Simplified Chinese and Traditional Chinese, copy and sharing. APK and unsigned iOS IPA included. Android keeps its existing signing certificate.',
-    'zh-CN':'新增「读经」入口，内置玫瑰经四端、二十个奥迹和十二篇祷词。支持逐步诵念、十遍计数、各组进度保存、三种语言、复制与分享。提供 Android APK 和 iOS 未签名 IPA，Android 保持原签名可覆盖升级。',
-    'zh-TW':'新增「讀經」入口，內置玫瑰經四端、二十個奧跡和十二篇禱詞。支援逐步誦念、十遍計數、各組進度儲存、三種語言、複製與分享。提供 Android APK 和 iOS 未簽名 IPA，Android 保持原簽名可覆蓋升級。'
+    en:'Adds All Texts semantic search, Related Passages (same or across texts), personal notes and tags with filtering, cross-platform offline JSON backup merge and Markdown study notes export, parallel translation reading and Rosary scripture previews. APK and unsigned iOS IPA included. Android keeps its existing signing certificate.',
+    'zh-CN':'新增全部经典跨库句意检索、相近经文（同经典／跨经典）、收藏个人笔记与标签筛选、跨端离线 JSON 备份合并与 Markdown 笔记导出、阅读对照译本及玫瑰经经文预览。提供 Android APK 与 iOS 未签名 IPA，Android 保持原签名可覆盖升级。',
+    'zh-TW':'新增全部經典跨庫句意檢索、相近經文（同經典／跨經典）、收藏個人筆記與標籤篩選、跨端離線 JSON 備份合併與 Markdown 筆記匯出、閱讀對照譯本及玫瑰經經文預覽。提供 Android APK 與 iOS 未簽名 IPA，Android 保持原簽名可覆蓋升級。'
   }};
 const armName=`yanjing-${versionName}-arm64-v8a.apk`;
 const armBytes=fs.readFileSync(path.join(root,'dist',armName));

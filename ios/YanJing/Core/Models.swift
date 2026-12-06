@@ -7,9 +7,10 @@ struct VerseKey: Hashable, Codable, Sendable {
     var encoded: String { "\(book):\(chapter):\(verse)" }
     init(_ book: Int, _ chapter: Int, _ verse: Int) { self.book = book; self.chapter = chapter; self.verse = verse }
     init?(encoded: String) {
-        let parts = encoded.split(separator: ":").compactMap { Int($0) }
-        guard parts.count == 3, parts.allSatisfy({ $0 > 0 }) else { return nil }
-        self.init(parts[0], parts[1], parts[2])
+        let parts = encoded.split(separator: ":", omittingEmptySubsequences: false)
+        guard parts.count == 3, let book = Int(parts[0]), let chapter = Int(parts[1]), let verse = Int(parts[2]),
+              book > 0, chapter > 0, verse > 0 else { return nil }
+        self.init(book, chapter, verse)
     }
 }
 
@@ -30,6 +31,10 @@ struct TextVersion: Identifiable, Hashable, Codable, Sendable {
     let credit: String
     var isRTL: Bool { id == "quran_ar" }
     var isClassical: Bool { !["bible", "quran"].contains(group) }
+    func acceptsBook(_ book: Int) -> Bool {
+        if isClassical || group == "quran" { return book == defaultBook }
+        return id == "vulgate" ? (101...173).contains(book) : (1...66).contains(book)
+    }
     static let all: [TextVersion] = [
         .init(id: "cuvs", titleKey: "version.cuvs", group: "bible", defaultBook: 43, index: "verses", credit: "Chinese Union Version · Scrollmapper · Public domain"),
         .init(id: "cuvt", titleKey: "version.cuvt", group: "bible", defaultBook: 43, index: "verses", credit: "Chinese Union Version · Scrollmapper · Public domain"),
@@ -73,13 +78,53 @@ struct SearchHit: Identifiable, Sendable {
     var id: String { verse.id }
 }
 
-struct SearchResult: Sendable { let hits: [SearchHit]; let semanticUnavailable: Bool }
+struct SearchGroup: Identifiable, Sendable {
+    let version: TextVersion
+    let hits: [SearchHit]
+    var id: String { version.id }
+}
+
+struct SearchResult: Sendable {
+    let hits: [SearchHit]
+    let semanticUnavailable: Bool
+    var groups: [SearchGroup] = []
+}
 
 struct SavedPassage: Identifiable, Codable, Sendable {
     let versionID: String
     let verse: Verse
     let date: Date
+    var note: String
+    var tags: [String]
+    var savedAt: Int64
+    var updatedAt: Int64
+    var noteUpdatedAt: Int64?
     var id: String { "\(versionID)/\(verse.id)" }
+    var effectiveNoteUpdatedAt: Int64 { noteUpdatedAt ?? updatedAt }
+
+    init(versionID: String, verse: Verse, date: Date, note: String = "", tags: [String] = [],
+         savedAt: Int64? = nil, updatedAt: Int64? = nil, noteUpdatedAt: Int64? = nil) {
+        self.versionID = versionID
+        self.verse = verse
+        self.date = date
+        self.note = SavedBackup.note(note)
+        self.tags = SavedBackup.tags(tags)
+        self.savedAt = savedAt ?? SavedBackup.milliseconds(date)
+        self.updatedAt = updatedAt ?? self.savedAt
+        self.noteUpdatedAt = noteUpdatedAt
+    }
+
+    private enum CodingKeys: String, CodingKey { case versionID, verse, date, note, tags, savedAt, updatedAt, noteUpdatedAt }
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        let date = try values.decode(Date.self, forKey: .date)
+        try self.init(versionID: values.decode(String.self, forKey: .versionID), verse: values.decode(Verse.self, forKey: .verse),
+                      date: date, note: values.decodeIfPresent(String.self, forKey: .note) ?? "",
+                      tags: values.decodeIfPresent([String].self, forKey: .tags) ?? [],
+                      savedAt: values.decodeIfPresent(Int64.self, forKey: .savedAt),
+                      updatedAt: values.decodeIfPresent(Int64.self, forKey: .updatedAt),
+                      noteUpdatedAt: values.decodeIfPresent(Int64.self, forKey: .noteUpdatedAt))
+    }
 }
 
 enum LibraryError: Error { case missingResource(String), invalidData(String) }

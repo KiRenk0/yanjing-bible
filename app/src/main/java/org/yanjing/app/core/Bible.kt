@@ -77,15 +77,22 @@ enum class Testament(private val titleRes: Int) { ALL(R.string.ui_67d66ee478), O
     val title: String get() = tr(titleRes)
     fun accepts(book: Int) = this == ALL || (this == OLD && (book in 1..39 || book in 101..146)) || (this == NEW && (book in 40..66 || book in 147..173))
 }
-data class SearchResponse(val hits: List<SearchHit>, val total: Int, val message: String? = null)
+data class SearchGroup(val version: BibleVersion, val hits: List<SearchHit>, val total: Int = hits.size)
+data class SearchResponse(val hits: List<SearchHit>, val total: Int, val message: String? = null, val groups: List<SearchGroup> = emptyList())
 
 object VerseMappings {
+    private val cuvCanonical by lazy { cuvVerseBridges.entries.groupBy({ it.value }, { it.key }) }
     // In the pinned ChiUnL source, Matthew 6:34 is empty and its text is joined to 6:33.
     // Always keep the actual source verse key when displaying, saving, or copying this text.
     fun resolve(version: BibleVersion, key: VerseKey): VerseKey = when (version) {
         BibleVersion.CUVS, BibleVersion.CUVT -> cuvVerseBridges[key] ?: key
         BibleVersion.WENLI -> if (key == VerseKey(40, 6, 34)) VerseKey(40, 6, 33) else key
         else -> key
+    }
+    fun canonical(version: BibleVersion, key: VerseKey): List<VerseKey> = when (version) {
+        BibleVersion.CUVS, BibleVersion.CUVT -> listOf(key) + cuvCanonical[key].orEmpty()
+        BibleVersion.WENLI -> if (key == VerseKey(40, 6, 33)) listOf(key, VerseKey(40, 6, 34)) else listOf(key)
+        else -> listOf(key)
     }
 }
 

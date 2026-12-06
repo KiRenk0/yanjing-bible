@@ -9,6 +9,7 @@ assert.equal(new Set(android.map(x=>x.key)).size,android.length);
 for(const record of android) {
   assert(record.source && record.en,record.key);
   if(record.key!=='chapter_with_title')assert.deepEqual(placeholders(record.source),placeholders(record.en),record.key);
+  if(record.zhHant)assert.deepEqual(placeholders(record.zhHant),placeholders(record.en),record.key);
 }
 for(const directory of ['values','values-zh-rCN','values-zh-rTW']) {
   const contents=read(`app/src/main/res/${directory}/strings.xml`);
@@ -17,7 +18,10 @@ for(const directory of ['values','values-zh-rCN','values-zh-rTW']) {
   for(const record of android) assert(keys.includes(record.key),`${directory}/${record.key}`);
 }
 const ios=JSON.parse(read('localization/ios.json'));
-for(const [key,values] of Object.entries(ios)) {assert(values[0]&&values[1],key);assert.deepEqual(placeholders(values[0]),placeholders(values[1]),key);}
+for(const [key,values] of Object.entries(ios)) {
+  assert(values[0]&&values[1],key);
+  for(const translation of values.slice(1))assert.deepEqual(placeholders(values[0]),placeholders(translation),key);
+}
 for(const language of ['en','zh-Hans','zh-Hant']) {
   const contents=read(`ios/YanJing/Resources/${language}.lproj/Localizable.strings`);
   for(const key of Object.keys(ios)) assert(contents.includes(JSON.stringify(key)+' = '),`${language}/${key}`);

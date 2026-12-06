@@ -15,10 +15,19 @@ struct Prayer: Codable, Identifiable, Sendable {
     let title: DevotionText
     let text: DevotionText
 }
+struct RosaryPassage: Codable, Sendable {
+    let book: Int
+    let chapter: Int
+    let start: Int
+    let end: Int
+    var valid: Bool { (1...66).contains(book) && chapter > 0 && start > 0 && end >= start && end <= 176 }
+    var keys: [VerseKey] { valid ? (start...end).map { VerseKey(book, chapter, $0) } : [] }
+}
 struct RosaryMystery: Codable, Sendable {
     let title: DevotionText
     let reference: DevotionText
     let meditation: DevotionText
+    let passage: RosaryPassage?
 }
 struct RosarySet: Codable, Identifiable, Sendable {
     let id: String
@@ -64,6 +73,7 @@ struct DevotionCatalog: Codable, Sendable {
     static func load(root: URL) throws -> DevotionCatalog {
         let catalog = try JSONDecoder().decode(Self.self, from: Data(contentsOf: root.appendingPathComponent("devotions/catalog.json")))
         guard catalog.schema == 1, catalog.sets.count == 4, catalog.sets.allSatisfy({ $0.mysteries.count == 5 }),
+              catalog.sets.flatMap(\.mysteries).allSatisfy({ $0.passage?.valid ?? true }),
               catalog.sets.flatMap(\.days).sorted() == Array(1...7), Set(catalog.prayers.map(\.id)).count == catalog.prayers.count,
               catalog.sets.allSatisfy({ set in catalog.steps(set).allSatisfy { step in step.prayerID == nil || catalog.prayers.contains { $0.id == step.prayerID } } })
         else { throw LibraryError.invalidData("devotions") }

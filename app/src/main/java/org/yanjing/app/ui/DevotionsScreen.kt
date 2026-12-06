@@ -20,8 +20,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import org.yanjing.app.R
+import org.yanjing.app.AppViewModel
 import org.yanjing.app.core.*
 import org.yanjing.app.data.DevotionRepository
 import org.yanjing.app.i18n.I18n
@@ -29,7 +31,7 @@ import org.yanjing.app.i18n.tr
 import java.time.LocalDate
 
 @Composable
-fun DevotionsScreen(fontSize: Float) {
+fun DevotionsScreen(fontSize: Float, model: AppViewModel? = null, openReader: (VerseKey, BibleVersion) -> Unit = { _, _ -> }) {
     val context = LocalContext.current
     val repository = remember(context) { DevotionRepository(context.applicationContext) }
     var catalog by remember { mutableStateOf<DevotionCatalog?>(null) }
@@ -57,7 +59,7 @@ fun DevotionsScreen(fontSize: Float) {
             Symbol(R.drawable.sym_arrow_back); Spacer(Modifier.width(8.dp)); Text(tr(if (prayer != null) R.string.devotions_prayers else R.string.devotions_title))
         }
         when {
-            set != null -> RosaryReader(data, set, repository, language, fontSize)
+            set != null -> RosaryReader(data, set, repository, language, fontSize, model, openReader)
             prayer != null -> LazyColumn(contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 item { Text(text(prayer.title), style = MaterialTheme.typography.headlineMedium) }
                 item { PrayerActions(text(prayer.title), text(prayer.text)) }
@@ -126,10 +128,12 @@ private fun DevotionHome(data: DevotionCatalog, repository: DevotionRepository, 
 }
 
 @Composable
-private fun RosaryReader(data: DevotionCatalog, set: RosarySet, repository: DevotionRepository, language: String, fontSize: Float) {
+private fun RosaryReader(data: DevotionCatalog, set: RosarySet, repository: DevotionRepository, language: String, fontSize: Float,
+                         model: AppViewModel?, openReader: (VerseKey, BibleVersion) -> Unit) {
     val steps = remember(set.id) { data.steps(set) }
     var position by remember(set.id) { mutableIntStateOf(repository.position(set)) }
     var restart by remember { mutableStateOf(false) }
+    var preview by remember { mutableStateOf<RosaryMystery?>(null) }
     val scroll = rememberLazyListState()
     LaunchedEffect(set.id, position) { scroll.scrollToItem(0) }
     fun move(value: Int) { position = value.coerceIn(0, steps.size); repository.position(set, position) }
@@ -147,7 +151,11 @@ private fun RosaryReader(data: DevotionCatalog, set: RosarySet, repository: Devo
             }
             if (step != null) {
                 item { Text(when { step.decade == 0 -> tr(R.string.devotions_opening); mystery != null -> tr(R.string.devotions_mystery, step.decade) + " · " + mystery.title.resolve(language); else -> tr(R.string.devotions_closing) }, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium) }
-                if (mystery != null) item { Text(mystery.reference.resolve(language), style = MaterialTheme.typography.bodyMedium) }
+                if (mystery != null) item {
+                    if (mystery.passage != null && model != null) TextButton(onClick = { preview = mystery }, modifier = Modifier.testTag("rosary.passage")) {
+                        Text(mystery.reference.resolve(language))
+                    } else Text(mystery.reference.resolve(language), style = MaterialTheme.typography.bodyMedium)
+                }
                 item { Text(title.orEmpty(), style = MaterialTheme.typography.headlineMedium) }
                 if (step.repetition > 0) item { Text(tr(R.string.devotions_repetition, step.repetition), style = MaterialTheme.typography.titleLarge, modifier = Modifier.testTag("rosary.repetition")) }
                 if (step.optional) item { Text(tr(R.string.devotions_optional), color = MaterialTheme.colorScheme.secondary) }
@@ -164,8 +172,55 @@ private fun RosaryReader(data: DevotionCatalog, set: RosarySet, repository: Devo
         }
     }
     if (restart) AlertDialog(onDismissRequest = { restart = false }, title = { Text(tr(R.string.devotions_restart)) }, text = { Text(tr(R.string.devotions_restart_hint)) }, confirmButton = { TextButton(onClick = { move(0); restart = false }) { Text(tr(R.string.devotions_restart)) } }, dismissButton = { TextButton(onClick = { restart = false }) { Text(tr(R.string.ui_2cd0f3be87)) } })
+    if (model != null) preview?.let { selected ->
+        selected.passage?.let { passage ->
+            RosaryPassagePreview(passage, selected.reference.resolve(language), fontSize, model, dismiss = { preview = null },
+                openReader = { key, version -> preview = null; openReader(key, version) })
+        }
+    }
 }
 
+@Composable
+private fun RosaryPassagePreview(passage: RosaryPassage, reference: String, fontSize: Float, model: AppViewModel,
+                                 dismiss: () -> Unit, openReader: (VerseKey, BibleVersion) -> Unit) {
+    var result by remember(passage) { mutableStateOf<Pair<BibleVersion, List<Verse>>?>(null) }
+    var failed by remember(passage) { mutableStateOf(false) }
+    var saved by remember(passage) { mutableStateOf(false) }
+    LaunchedEffect(passage) {
+        try { result = model.devotionPassage(passage) }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { failed = true }
+    }
+    val verses = result?.second.orEmpty()
+    val version = result?.first
+    AlertDialog(onDismissRequest = dismiss, title = { Text(tr(R.string.passage_preview)) }, text = {
+        LazyColumn(Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item { Text(reference, style = MaterialTheme.typography.titleMedium) }
+            when {
+                failed -> item { Text(tr(R.string.ui_cb3a0faf06)) }
+                version == null -> item { CircularProgressIndicator() }
+                verses.isEmpty() -> item { Text(tr(R.string.preview_unavailable)) }
+                else -> {
+                    item {
+                        Text(version.title)
+                        CorpusSource(version)
+                        PrayerActions(reference, verses.joinToString("\n\n") { exportedVerse(it, version) })
+                        TextButton(onClick = { model.saveRange(verses, version); saved = true }, enabled = !saved) {
+                            Text(tr(if (saved) R.string.ui_95c8e5c111 else R.string.save_passage_range))
+                        }
+                    }
+                    items(verses, key = { it.key.encoded }) { verse ->
+                        Text(verse.key.reference, style = MaterialTheme.typography.labelLarge)
+                        SelectionContainer { Text(verse.text, style = verseTextStyle(version, fontSize)) }
+                    }
+                }
+            }
+        }
+    }, confirmButton = {
+        if (version != null && verses.isNotEmpty()) TextButton(onClick = { openReader(verses.first().key, version) },
+            modifier = Modifier.testTag("rosary.passage.reader")) { Text(tr(R.string.ui_3012027875)) }
+    }, dismissButton = { TextButton(onClick = dismiss) { Text(tr(R.string.ui_c0b3fbff51)) } })
+}
 @Composable
 private fun DevotionBody(text: String, fontSize: Float) {
     SelectionContainer { Text(text, fontSize = fontSize.sp, lineHeight = (fontSize * 1.8f).sp) }

@@ -233,6 +233,8 @@ def main():
     assert any(s['name'].endswith('UpdateManagerTest') and s['tests'] >= 4 for s in suites)
     assert any(s['name'].endswith('DevotionsTest') and s['tests'] >= 4 for s in suites)
     assert any(s['name'].endswith('DevotionsFlowTest') and s['tests'] >= 2 for s in suites)
+    assert any(s['name'].endswith('OfflineUpgradeTest') and s['tests'] >= 8 for s in suites)
+    assert any(s['name'].endswith('SavedBackupMergeTest') and s['tests'] >= 2 for s in suites)
     issues = ET.parse(ROOT / "app/build/reports/lint-results-debug.xml").getroot().findall("issue")
     assert not [i for i in issues if i.attrib["severity"] in ("Error", "Fatal")]
     warnings = [i.attrib["id"] for i in issues if i.attrib["severity"] == "Warning"]
