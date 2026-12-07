@@ -10,8 +10,7 @@ let package = Package(
     targets: [
         .binaryTarget(
             name: "onnxruntime",
-            url: "https://download.onnxruntime.ai/pod-archive-onnxruntime-c-1.19.2.zip",
-            checksum: "28787ee2f966a2c47eb293322c733c5dc4b5e3327cec321c1fe31a7c698edf68"
+            path: "build/onnxruntime.xcframework.zip"
         ),
         .target(
             name: "OnnxRuntimeBindings",
