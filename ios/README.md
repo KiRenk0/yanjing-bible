@@ -17,7 +17,7 @@ open ios/YanJing.xcodeproj
 
 Select the YanJing scheme and an iPhone or iPad simulator. `bootstrap.sh` installs XcodeGen if needed, generates the three language bundles, copies the exact Android resources and generates a regular native Xcode project. Resource preparation never downloads or rewrites original text. The generated `Corpus` folder is intentionally excluded from Git to avoid duplicating approximately 100 MB of existing data.
 
-Microsoft’s official ONNX Swift package is pinned to the available stable `1.19.2` release. The model and vector indexes are the same byte-identical files as Android; iOS verifies the model SHA-256 before inference. Android retains its existing runtime. No runtime model downloads, account, tracking or query upload is used. The privacy manifest declares local UserDefaults use.
+The local Swift package uses Microsoft’s ONNX Runtime 1.19.2 Objective-C bindings and the original checksum-pinned XCFramework. The model and vector indexes are the same byte-identical files as Android; iOS verifies the model SHA-256 before inference. Android retains its existing runtime. No runtime model downloads, account, tracking or query upload is used. The privacy manifest declares local UserDefaults use.
 
 ## Install the unsigned IPA without a paid developer membership
 
