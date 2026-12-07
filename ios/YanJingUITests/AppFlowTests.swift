@@ -62,15 +62,19 @@ final class AppFlowTests: XCTestCase {
                 result.tap()
                 XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 10))
                 capture("en-context", app: app)
-                app.buttons["Done"].tap()
+                let chapter = app.buttons["detail.readChapter"].firstMatch
+                XCTAssertTrue(chapter.waitForExistence(timeout: 10))
+                chapter.tap()
+                XCTAssertTrue(app.buttons["reader.highlight"].waitForExistence(timeout: 20))
+            } else {
+                selectTab(read, app: app)
             }
-            selectTab(read, app: app)
             XCTAssertTrue(app.navigationBars[read].waitForExistence(timeout: 10))
             XCTAssertTrue(app.buttons["reader.chooseChapter"].isHittable)
             if language == "en" {
                 XCTAssertTrue(app.buttons["reader.next"].isHittable)
                 app.buttons["reader.next"].tap()
-                XCTAssertTrue(app.staticTexts["John 2"].waitForExistence(timeout: 10))
+                XCTAssertTrue(app.staticTexts["John 4"].waitForExistence(timeout: 10))
             }
             capture("\(language)-reader", app: app)
             let devotions = language == "en" ? "Devotions" : language == "zh-Hant" ? "讀經" : "读经"
