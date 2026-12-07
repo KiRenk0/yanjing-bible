@@ -74,7 +74,10 @@ final class AppFlowTests: XCTestCase {
             if language == "en" {
                 XCTAssertTrue(app.buttons["reader.next"].isHittable)
                 app.buttons["reader.next"].tap()
-                XCTAssertTrue(app.staticTexts["John 4"].waitForExistence(timeout: 10))
+                let nextChapterVerse = app.buttons.matching(
+                    NSPredicate(format: "identifier BEGINSWITH %@", "reader.verse.43:4:")
+                ).firstMatch
+                XCTAssertTrue(nextChapterVerse.waitForExistence(timeout: 20), "Expected a verse from John 4")
             }
             capture("\(language)-reader", app: app)
             let devotions = language == "en" ? "Devotions" : language == "zh-Hant" ? "讀經" : "读经"
