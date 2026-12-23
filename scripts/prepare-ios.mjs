@@ -52,13 +52,17 @@ for(const match of expressionSource.matchAll(/group\("([^"\n]+)"((?:,\s*"\d+:\d+
   expressions.push({version:book===68?'analects':book===67?'quran':'bible',phrases:match[1].split('|'),keys});
 }
 const classicSource=read('app/src/main/java/org/yanjing/app/core/ClassicExpressions.kt');
-for(const match of classicSource.matchAll(/ExpressionGroup\(listOf\(([^\n]*?)\),listOf\(([^\n]*?)\)\)/g)) {
+let classicGroups=0;
+for(const match of classicSource.matchAll(/ExpressionGroup\(listOf\(([^\n]*?)\),listOf\(((?:VerseKey\(\d+,\d+,\d+\),?\s*)+)\)\)/g)) {
   const phrases=[...match[1].matchAll(/"([^"\n]+)"/g)].map(m=>m[1]);
   const keys=[...match[2].matchAll(/VerseKey\((\d+),(\d+),(\d+)\)/g)].map(m=>m.slice(1,4).join(':'));
   const book=Number(keys[0]?.split(':')[0]);
   const work=json('classics/manifest.json').works.find(x=>x.book===book);
-  if(work)expressions.push({version:work.id,phrases,keys});
+  if(!work||!phrases.length)throw Error('Unreadable classic expression group: '+match[0]);
+  expressions.push({version:work.id,phrases,keys});classicGroups++;
 }
+// A group that the pattern misses would silently disappear from the iOS app.
+if(classicGroups!==classicSource.split('ExpressionGroup(').length-1)throw Error('Classic expression groups were lost: '+classicGroups);
 fs.writeFileSync(path.join(output,'expressions.json'),JSON.stringify(expressions));
 // The home-screen widget is a separate bundle, so it carries just the daily passages in the app's own order.
 {
