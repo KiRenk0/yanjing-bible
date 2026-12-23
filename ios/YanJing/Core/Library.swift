@@ -427,10 +427,15 @@ actor Library {
         try Task.checkCancellation()
         // The same fusion as Android's HybridSearch: weak word overlap cannot bring back a verse that
         // the available semantic ranking rejected, and exact text or exact expressions stay on top.
-        let accepted = meaning.map { Set($0.map(\.key)) }
-        let expressions = expressionScores.keys.filter { key in
-            strongExpressions.contains(key) || accepted == nil || accepted?.contains(key) == true
-        }.sorted { expressionScores[$0]! == expressionScores[$1]! ? $0.encoded < $1.encoded : expressionScores[$0]! > expressionScores[$1]! }
+        var accepted: Set<VerseKey>?
+        if let meaning { accepted = Set(meaning.map { $0.key }) }
+        var kept: [(key: VerseKey, score: Double)] = []
+        for (key, score) in expressionScores {
+            if let accepted, !accepted.contains(key), !strongExpressions.contains(key) { continue }
+            kept.append((key: key, score: score))
+        }
+        kept.sort { SemanticScore.precedes($0.score, $0.key, $1.score, $1.key) }
+        let expressions: [VerseKey] = kept.map { $0.key }
         var matches: [VerseKey: Set<SearchMode>] = [:]
         var fusion: [VerseKey: Double] = [:]
         func add(_ keys: [VerseKey], mode: SearchMode, weight: Double) {
@@ -443,14 +448,21 @@ actor Library {
         add(expressions, mode: .expression, weight: 1)
         if let meaning { add(meaning.map(\.key), mode: .semantic, weight: 1.2) }
         let semanticScores = Dictionary(uniqueKeysWithValues: (meaning ?? []).map { ($0.key, $0.score) })
-        let ranking = matches.keys.map { key -> (key: VerseKey, priority: Int, score: Double) in
-            let priority = matches[key]?.contains(.keyword) == true ? 2 : exactExpressions.contains(key) ? 1 : 0
-            let fused = fusion[key] ?? 0
-            return (key, priority, meaning == nil ? fused : (semanticScores[key] ?? 0) + 0.02 * fused)
-        }.sorted { left, right in
+        var ranking: [(key: VerseKey, priority: Int, score: Double)] = []
+        for (key, found) in matches {
+            var priority = 0
+            if found.contains(.keyword) { priority = 2 } else if exactExpressions.contains(key) { priority = 1 }
+            let fused: Double = fusion[key] ?? 0
+            var score = fused
+            if meaning != nil {
+                let base: Double = semanticScores[key] ?? 0
+                score = base + 0.02 * fused
+            }
+            ranking.append((key: key, priority: priority, score: score))
+        }
+        ranking.sort { left, right in
             if left.priority != right.priority { return left.priority > right.priority }
-            if left.score != right.score { return left.score > right.score }
-            return left.key.encoded < right.key.encoded
+            return SemanticScore.precedes(left.score, left.key, right.score, right.key)
         }
         let hits = ranking.prefix(80).compactMap { item in
             byKey[item.key].map { SearchHit(verse: $0, modes: matches[item.key] ?? [], score: item.score) }

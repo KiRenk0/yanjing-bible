@@ -142,7 +142,12 @@ enum ShareImage {
                     let bounds = glyph.size()
                     // Commas and stops sit at the upper right of their cell in vertical text.
                     let mark = "，。、".contains(character)
-                    glyph.draw(at: CGPoint(x: x - bounds.width / 2 + (mark ? size * 0.55 : 0), y: margin + CGFloat(row) * step - (mark ? size * 0.5 : 0)))
+                    var point = CGPoint(x: x - bounds.width / 2, y: margin + CGFloat(row) * step)
+                    if mark {
+                        point.x += size * 0.55
+                        point.y -= size * 0.5
+                    }
+                    glyph.draw(at: point)
                 }
                 x -= gap
             }

@@ -77,9 +77,16 @@ struct ReadingCatalog: Sendable {
         var positions: [(position: Int, order: Int, key: VerseKey)] = []
         for (order, scope) in DailyScope.allCases.dropFirst().enumerated() {
             guard let keys = lists[scope.rawValue], !keys.isEmpty else { throw LibraryError.invalidData("daily") }
-            for (index, key) in keys.enumerated() { positions.append(((2 * index + 1) * 1_000_000 / (2 * keys.count), order, key)) }
+            for (index, key) in keys.enumerated() {
+                let position: Int = (2 * index + 1) * 1_000_000 / (2 * keys.count)
+                positions.append((position: position, order: order, key: key))
+            }
         }
-        mixed = positions.sorted { ($0.position, $0.order) < ($1.position, $1.order) }.map(\.key)
+        positions.sort { left, right in
+            if left.position != right.position { return left.position < right.position }
+            return left.order < right.order
+        }
+        mixed = positions.map { $0.key }
     }
 
     func dailyKey(_ epochDay: Int, scope: DailyScope) -> VerseKey {

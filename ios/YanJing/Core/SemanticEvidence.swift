@@ -190,7 +190,7 @@ final class StreamedEvidence {
                 possible.append((document.key, value))
             }
         }
-        possible.sort { $0.score == $1.score ? $0.key.encoded < $1.key.encoded : $0.score > $1.score }
+        possible.sort { SemanticScore.precedes($0.score, $0.key, $1.score, $1.key) }
         return Evidence(scores: scores, seeds: Set(possible.prefix(32).filter { $0.score >= 0.1 }.map(\.key)))
     }
 
@@ -210,11 +210,29 @@ enum SemanticScore {
     /// An absolute floor rejects weak matches; the relative floor removes long, irrelevant tails.
     static func cutoff(best: Double) -> Double { max(0.5, best - 0.15) }
 
+    /// Higher scores first; equal scores follow the encoded key, as on Android.
+    static func precedes(_ leftScore: Double, _ leftKey: VerseKey, _ rightScore: Double, _ rightKey: VerseKey) -> Bool {
+        if leftScore != rightScore { return leftScore > rightScore }
+        return leftKey.encoded < rightKey.encoded
+    }
+
+    private struct Scored {
+        let key: VerseKey
+        let cosine: Double
+        let score: Double
+    }
+
     static func rank(_ candidates: [(VerseKey, Double)], evidence: StreamedEvidence.Evidence) -> [(VerseKey, Double)] {
-        let scored = candidates.map { (key: $0.0, cosine: $0.1, score: value(cosine: $0.1, evidence: evidence[$0.0])) }
-            .sorted { $0.score == $1.score ? $0.key.encoded < $1.key.encoded : $0.score > $1.score }
+        var scored: [Scored] = []
+        scored.reserveCapacity(candidates.count)
+        for (key, cosine) in candidates {
+            scored.append(Scored(key: key, cosine: cosine, score: value(cosine: cosine, evidence: evidence[key])))
+        }
+        scored.sort { precedes($0.score, $0.key, $1.score, $1.key) }
         guard let best = scored.first?.score else { return [] }
         let floor = cutoff(best: best)
-        return scored.filter { $0.cosine >= minimumCosine && $0.score >= floor }.map { ($0.key, $0.score) }
+        var result: [(VerseKey, Double)] = []
+        for item in scored where item.cosine >= minimumCosine && item.score >= floor { result.append((item.key, item.score)) }
+        return result
     }
 }
