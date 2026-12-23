@@ -26,6 +26,7 @@ import org.yanjing.app.R
 import org.yanjing.app.AppViewModel
 import org.yanjing.app.core.*
 import org.yanjing.app.data.DevotionRepository
+import java.util.Locale
 import org.yanjing.app.i18n.I18n
 import org.yanjing.app.i18n.tr
 import java.time.LocalDate
@@ -55,14 +56,14 @@ fun DevotionsScreen(fontSize: Float, model: AppViewModel? = null, openReader: (V
     val prayer = data.prayers.firstOrNull { route == "prayer:${it.id}" }
     BackHandler(route != "home") { route = if (prayer != null) "prayers" else "home" }
     Column(Modifier.fillMaxSize()) {
-        if (route != "home") TextButton(onClick = { route = if (prayer != null) "prayers" else "home" }, modifier = Modifier.testTag("devotions.back")) {
+        if (route != "home" && route != "plans") TextButton(onClick = { route = if (prayer != null) "prayers" else "home" }, modifier = Modifier.testTag("devotions.back")) {
             Symbol(R.drawable.sym_arrow_back); Spacer(Modifier.width(8.dp)); Text(tr(if (prayer != null) R.string.devotions_prayers else R.string.devotions_title))
         }
         when {
             set != null -> RosaryReader(data, set, repository, language, fontSize, model, openReader)
             prayer != null -> LazyColumn(contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 item { Text(text(prayer.title), style = MaterialTheme.typography.headlineMedium) }
-                item { PrayerActions(text(prayer.title), text(prayer.text)) }
+                item { PrayerActions(text(prayer.title), text(prayer.text), model?.speech) }
                 item { DevotionBody(text(prayer.text), fontSize) }
                 item { Text(text(data.edition), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
@@ -78,13 +79,14 @@ fun DevotionsScreen(fontSize: Float, model: AppViewModel? = null, openReader: (V
                 }
                 item { Text(text(data.edition), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 16.dp)) }
             }
-            else -> DevotionHome(data, repository, text) { route = it }
+            route == "plans" && model != null -> PlansScreen(model, back = { route = "home" }, open = openReader)
+            else -> DevotionHome(data, repository, text, model != null) { route = it }
         }
     }
 }
 
 @Composable
-private fun DevotionHome(data: DevotionCatalog, repository: DevotionRepository, text: (DevotionText) -> String, navigate: (String) -> Unit) {
+private fun DevotionHome(data: DevotionCatalog, repository: DevotionRepository, text: (DevotionText) -> String, plans: Boolean, navigate: (String) -> Unit) {
     val today = data.recommended(LocalDate.now().dayOfWeek.value)
     val uri = LocalUriHandler.current
     var showSources by rememberSaveable { mutableStateOf(false) }
@@ -96,6 +98,14 @@ private fun DevotionHome(data: DevotionCatalog, repository: DevotionRepository, 
                     Text(text(today.title), style = MaterialTheme.typography.headlineMedium)
                     Text(text(today.schedule))
                     Text(tr(if (repository.position(today) > 0) R.string.devotions_resume else R.string.devotions_begin), style = MaterialTheme.typography.titleMedium)
+                }
+            }
+        }
+        if (plans) item {
+            OutlinedCard(onClick = { navigate("plans") }, modifier = Modifier.fillMaxWidth().testTag("devotions.plans")) {
+                Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(tr(R.string.reading_plans), style = MaterialTheme.typography.titleLarge)
+                    Text(tr(R.string.reading_plans_hint), style = MaterialTheme.typography.bodyMedium)
                 }
             }
         }
@@ -136,7 +146,7 @@ private fun RosaryReader(data: DevotionCatalog, set: RosarySet, repository: Devo
     var preview by remember { mutableStateOf<RosaryMystery?>(null) }
     val scroll = rememberLazyListState()
     LaunchedEffect(set.id, position) { scroll.scrollToItem(0) }
-    fun move(value: Int) { position = value.coerceIn(0, steps.size); repository.position(set, position) }
+    fun move(value: Int) { model?.speech?.stop(); position = value.coerceIn(0, steps.size); repository.position(set, position) }
     val step = steps.getOrNull(position)
     val mystery = step?.let { set.mysteries.getOrNull(it.decade - 1) }
     val prayer = data.prayers.firstOrNull { it.id == step?.prayerID }
@@ -160,7 +170,7 @@ private fun RosaryReader(data: DevotionCatalog, set: RosarySet, repository: Devo
                 if (step.repetition > 0) item { Text(tr(R.string.devotions_repetition, step.repetition), style = MaterialTheme.typography.titleLarge, modifier = Modifier.testTag("rosary.repetition")) }
                 if (step.optional) item { Text(tr(R.string.devotions_optional), color = MaterialTheme.colorScheme.secondary) }
                 item { DevotionBody(body.orEmpty(), fontSize) }
-                if (prayer != null) item { PrayerActions(title.orEmpty(), body.orEmpty()) }
+                if (prayer != null) item { PrayerActions(title.orEmpty(), body.orEmpty(), model?.speech) }
             } else item { Text(tr(R.string.devotions_complete_hint), style = MaterialTheme.typography.bodyLarge) }
             item { TextButton(onClick = { restart = true }, modifier = Modifier.testTag("rosary.restart")) { Text(tr(R.string.devotions_restart)) } }
         }
@@ -227,9 +237,20 @@ private fun DevotionBody(text: String, fontSize: Float) {
 }
 
 @Composable
-private fun PrayerActions(title: String, text: String) {
+private fun PrayerActions(title: String, text: String, speech: SpeechController? = null) {
     val context = LocalContext.current
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (speech != null) {
+            val state by speech.state.collectAsState()
+            DisposableEffect(text) { onDispose { speech.stop() } }
+            TextButton(onClick = {
+                if (state.active) speech.stop() else speech.speak(listOf(SpeechItem("prayer", text)), Locale.forLanguageTag(I18n.tag(context)))
+            }, modifier = Modifier.testTag("devotions.speak")) {
+                Symbol(if (state.active) R.drawable.sym_stop else R.drawable.sym_volume); Spacer(Modifier.width(8.dp))
+                Text(tr(if (state.active) R.string.speech_stop else R.string.speech_start))
+            }
+            state.message?.let { Text(tr(it), color = MaterialTheme.colorScheme.error) }
+        }
         TextButton(onClick = { (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText(title, "$title\n$text")) }, modifier = Modifier.testTag("devotions.copy")) { Symbol(R.drawable.sym_content_copy); Spacer(Modifier.width(8.dp)); Text(tr(R.string.devotions_copy)) }
         TextButton(onClick = { context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, "$title\n$text") }, title)) }) { Symbol(R.drawable.sym_share); Spacer(Modifier.width(8.dp)); Text(tr(R.string.devotions_share)) }
     }

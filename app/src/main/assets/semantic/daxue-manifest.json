@@ -14,16 +14,16 @@
   "onnxRuntime": "1.25.1",
   "sourceVersion": "daxue",
   "verses": 16,
-  "passages": 155,
-  "corpusSha256": "fdd2f410da09292ad06489ef0225a15a540572612da3577206e06fe72d569447",
+  "passages": 208,
+  "corpusSha256": "792af9c819b56a6ee97f2f3805641e8699bec8c386dd9d1a8614f9231fdfc8bc",
   "files": {
     "bge-small-zh-int8.onnx": {
       "bytes": 24010842,
       "sha256": "15b717c382bcb518ba457b93ea6850ede7f4f1cd8937454aa06972366cd19bcc"
     },
     "daxue.i8": {
-      "bytes": 80620,
-      "sha256": "ba91a62ac9ef211886e589263dfb5b645c9a03b2ba03340dccaee289ccbd95f7"
+      "bytes": 108180,
+      "sha256": "2c54ad73401f3ee9ca728a0915da44b84484189be4c22f8636a3a07d82de675e"
     },
     "vocab.txt": {
       "bytes": 109540,

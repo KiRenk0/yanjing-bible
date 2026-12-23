@@ -26,6 +26,7 @@ struct SettingsView: View {
                 Slider(value: $model.fontSize, in: 16...32, step: 2).accessibilityLabel(model.text("settings.font"))
                 Text(model.text("settings.sample")).font(.system(size: model.fontSize, design: .serif)).lineSpacing(8)
             }
+            EnglishPackSection()
             Section(model.text("settings.library")) {
                 BackupActions()
                 Button(model.text("version.choose"), systemImage: "books.vertical") { versions = true }
@@ -45,5 +46,28 @@ struct SettingsView: View {
             Button(model.text("cancel"), role: .cancel) { }
         }
         .sheet(isPresented: $versions) { VersionPicker() }
+    }
+}
+
+private struct EnglishPackSection: View {
+    @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var pack: EnglishPack
+    var body: some View {
+        if let manifest = pack.manifest {
+            let size = (manifest.bytes + 999_999) / 1_000_000
+            Section(model.text("english.search")) {
+                Text(model.text("english.search.hint", size)).font(.footnote).foregroundStyle(.secondary)
+                if let progress = pack.progress {
+                    ProgressView(value: Double(progress), total: 100)
+                    Button(model.text("english.pause", progress)) { pack.cancel() }
+                } else if pack.installed {
+                    Label(model.text("english.installed"), systemImage: "checkmark.circle")
+                    Button(model.text("english.remove"), role: .destructive) { model.removeEnglish() }.accessibilityIdentifier("english.remove")
+                } else {
+                    Button(model.text("english.download", size), systemImage: "arrow.down.circle") { model.installEnglish() }.accessibilityIdentifier("english.install")
+                }
+                if let message = pack.messageKey { Text(model.text(message)).font(.footnote).foregroundStyle(.red) }
+            }
+        }
     }
 }

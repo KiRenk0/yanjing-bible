@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import org.yanjing.app.core.*
 import org.yanjing.app.data.*
+import org.yanjing.app.ui.SpeechController
 import org.yanjing.app.update.UpdateManager
 
 enum class Appearance(private val titleRes: Int) { SYSTEM(R.string.ui_217cfe7db1), LIGHT(R.string.ui_aa0819dfc4), DARK(R.string.ui_a6b75d0680); val title: String get() = tr(titleRes) }
@@ -30,12 +31,22 @@ data class AppState(
     val readerHighlight: Int? = null, val readerJump: Int = 0,
     val parallelVersion: BibleVersion? = null, val parallel: Map<VerseKey, List<Verse>>? = null,
     val appearance: Appearance = Appearance.SYSTEM, val dynamicColor: Boolean = true,
-    val fontSize: Float = 18f, val counts: Map<String, Int> = emptyMap()
+    val fontSize: Float = 18f, val counts: Map<String, Int> = emptyMap(),
+    val previousChapter: ChapterRef? = null, val nextChapter: ChapterRef? = null,
+    val highlights: Map<String, HighlightColor> = emptyMap(),
+    val daily: Pair<BibleVersion, Verse>? = null, val dailyScope: DailyScope = DailyScope.ALL,
+    val planProgress: Map<String, Set<Int>> = emptyMap(),
+    /** A request from outside the app; the screen opens it once and clears it. */
+    val openDestination: Int? = null
 )
 
 class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = BibleRepository(application)
-    private val semanticDelegate = lazy { SemanticRepository(application, repository.normalizer) }
+    private val reading = ReadingRepository(application)
+    val speech = SpeechController(application)
+    val englishPack = EnglishPack(application)
+    private var englishJob: Job? = null
+    private val semanticDelegate = lazy { SemanticRepository(application, repository.normalizer, english = englishPack) }
     private val semantic by semanticDelegate
     val updates = UpdateManager(application)
     private val mutable = MutableStateFlow(AppState())
@@ -45,6 +56,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private var searchJob: Job? = null
     private var detailJob: Job? = null
     private var parallelJob: Job? = null
+    private var chapters = ChapterOrder(emptyList())
+    private var position: VerseKey? = null
+    private var handledJump = -1
 
     init {
         val version = BibleVersion.entries.firstOrNull { it.id == repository.setting("version", "cuvs") } ?: BibleVersion.CUVS
@@ -56,6 +70,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             readerBook = repository.setting("readerBook", "43").toIntOrNull()?.takeIf(version::acceptsBook) ?: version.defaultBook,
             readerChapter = repository.setting("readerChapter", "1").toIntOrNull()?.coerceAtLeast(1) ?: 1) }
         loadVersion(version)
+        viewModelScope.launch {
+            val (highlights, progress) = withContext(Dispatchers.IO) { reading.highlights() to reading.progress() }
+            mutable.update { it.copy(highlights = highlights + it.highlights, planProgress = progress + it.planProgress, dailyScope = reading.dailyScope) }
+            refreshDaily()
+        }
     }
 
     fun loadVersion(version: BibleVersion) = loadVersion(version, null)
@@ -76,6 +95,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         mutable.update { it.copy(version = version, readerBook = target?.book ?: book, readerChapter = target?.chapter ?: chapter, testament = if (changingSearchScope) Testament.ALL else it.testament,
             readerHighlight = target?.verse, readerJump = it.readerJump + 1, parallelVersion = preferredParallel(version), parallel = null,
             loading = true, searching = false, error = null, response = SearchResponse(emptyList(),0), chapter = emptyList()) }
+        position = VerseKey.decode(repository.setting("readerVerse-${version.corpusId}", "")).takeIf { target == null }
         repository.setting("version", version.id, true)
         repository.setting("version-${version.scripture.name}", version.id, true)
         loadJob = viewModelScope.launch {
@@ -88,11 +108,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 val counts = withContext(Dispatchers.IO) { repository.counts() }
                 ensureActive()
                 engine = loaded
+                chapters = ChapterOrder(loaded.verses.groupBy { it.key.book }.toSortedMap().map { (book, verses) -> book to verses.maxOf { it.key.chapter } })
                 val s = mutable.value
                 val count = loaded.chapters(s.readerBook)
                 val chapter = s.readerChapter.coerceIn(1, count.coerceAtLeast(1))
                 mutable.update { it.copy(loading = false, history = repository.history(), counts = counts,
-                    chapterCount = count, readerChapter = chapter, chapter = loaded.chapter(s.readerBook, chapter)) }
+                    chapterCount = count, readerChapter = chapter, chapter = loaded.chapter(s.readerBook, chapter),
+                    previousChapter = chapters.previous(s.readerBook, chapter), nextChapter = chapters.next(s.readerBook, chapter)) }
                 repository.setting("readerBook", s.readerBook.toString(), true)
                 repository.setting("readerChapter", chapter.toString(), true)
                 refreshParallel()
@@ -198,7 +220,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun previewBackup(input: InputStream): BackupPreview = withContext(Dispatchers.IO) {
         repository.validateBackup(SavedBackup.decode(input, repository.normalizer))
     }
-    fun mergeBackup(backup: BackupPreview) = persistSaved(SavedBackup.merge(savedBeforeWrite(), backup))
+    fun mergeBackup(backup: BackupPreview) {
+        persistSaved(SavedBackup.merge(savedBeforeWrite(), backup))
+        // A colour already chosen on this device wins over the backup.
+        val highlights = backup.highlights + mutable.value.highlights
+        reading.setHighlights(highlights)
+        mutable.update { it.copy(highlights = highlights) }
+    }
 
     fun openInReader(key: VerseKey, version: BibleVersion) {
         if (mutable.value.version != version || engine == null) loadVersion(version, key)
@@ -218,13 +246,89 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
         val count = currentEngine.chapters(book)
         val selectedChapter = chapter.coerceIn(1, count.coerceAtLeast(1))
+        readerPosition(null)
+        speech.stop()
         mutable.update { it.copy(readerBook = book, readerChapter = selectedChapter, chapterCount = count, chapter = currentEngine.chapter(book, selectedChapter),
-            readerHighlight = highlightVerse, readerJump = it.readerJump + 1, parallel = null) }
+            readerHighlight = highlightVerse, readerJump = it.readerJump + 1, parallel = null,
+            previousChapter = chapters.previous(book, selectedChapter), nextChapter = chapters.next(book, selectedChapter)) }
         repository.setting("readerBook", book.toString(), true)
         repository.setting("readerChapter", selectedChapter.toString(), true)
         refreshParallel()
     }
     fun clearHighlight() { mutable.update { it.copy(readerHighlight = null) } }
+
+    /** Where the reader should open: a requested verse once, otherwise the last visible verse of this chapter. */
+    fun readerStart(): Pair<Int?, Boolean> {
+        val current = mutable.value
+        if (current.readerHighlight != null && handledJump != current.readerJump) {
+            handledJump = current.readerJump
+            return current.readerHighlight to true
+        }
+        return position?.takeIf { it.book == current.readerBook && it.chapter == current.readerChapter }?.verse to false
+    }
+    fun readerPosition(verse: Int?) {
+        val current = mutable.value
+        position = verse?.let { VerseKey(current.readerBook, current.readerChapter, it) }
+        repository.setting("readerVerse-${current.version.corpusId}", position?.encoded.orEmpty(), true)
+    }
+
+    fun highlight(verses: List<Verse>, version: BibleVersion, color: HighlightColor?) {
+        val ids = verses.map { "${version.id}/${it.key.encoded}" }
+        val next = if (color == null) mutable.value.highlights - ids.toSet() else mutable.value.highlights + ids.associateWith { color }
+        reading.setHighlights(next)
+        mutable.update { it.copy(highlights = next) }
+    }
+
+    fun refreshDaily() {
+        viewModelScope.launch {
+            val daily = try { withContext(Dispatchers.IO) { reading.daily(repository) } }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { null }
+            mutable.update { it.copy(daily = daily) }
+        }
+    }
+    fun dailyScope(value: DailyScope) {
+        reading.dailyScope = value
+        mutable.update { it.copy(dailyScope = value) }
+        refreshDaily()
+    }
+    suspend fun readingCatalog(): ReadingCatalog = withContext(Dispatchers.IO) { reading.catalog }
+    suspend fun passages(keys: List<VerseKey>): List<Pair<BibleVersion, List<Verse>>> = repository.passages(keys)
+    fun planDay(plan: ReadingPlan, day: Int, done: Boolean) {
+        val days = mutable.value.planProgress[plan.id].orEmpty().let { if (done) it + day else it - day }
+        reading.setProgress(plan.id, days)
+        mutable.update { it.copy(planProgress = it.planProgress + (plan.id to days)) }
+    }
+    fun resetPlan(plan: ReadingPlan) {
+        reading.setProgress(plan.id, emptySet())
+        mutable.update { it.copy(planProgress = it.planProgress + (plan.id to emptySet())) }
+    }
+    /** A plan names canonical verses; the reader may prefer a translation that numbers them differently. */
+    fun planVersion(key: VerseKey): Pair<BibleVersion, VerseKey> {
+        val version = repository.versionFor(key)
+        return version to (repository.displayKeys(version, key).firstOrNull() ?: key)
+    }
+
+    /** Text chosen in another app: search every text for it and keep only what the search box accepts. */
+    fun lookUp(text: String) {
+        val query = text.replace(Regex("\\s+"), " ").trim().take(200)
+        if (query.isEmpty()) return
+        mutable.update { it.copy(query = query, allTexts = true, response = SearchResponse(emptyList(), 0), openDestination = 0) }
+        submit()
+    }
+    fun openLink(versionId: String, encoded: String) {
+        val version = BibleVersion.entries.firstOrNull { it.id == versionId } ?: return
+        val key = VerseKey.decode(encoded)?.takeIf { version.acceptsBook(it.book) } ?: return
+        openInReader(key, version)
+        mutable.update { it.copy(openDestination = 1) }
+    }
+    fun installEnglish() {
+        if (englishJob?.isActive == true) return
+        englishJob = viewModelScope.launch { englishPack.install(updates.state.value.route); if (englishPack.installed()) searchNow(false) }
+    }
+    fun cancelEnglish() { englishJob?.cancel() }
+    fun removeEnglish() { viewModelScope.launch { englishPack.remove(); searchNow(false) } }
+    fun destinationOpened() { mutable.update { it.copy(openDestination = null) } }
 
     private fun preferredParallel(source: BibleVersion): BibleVersion? =
         source.peers.firstOrNull { it != source && it.id == repository.setting("parallel-${source.scripture.name}", "") }
@@ -284,6 +388,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     override fun onCleared() {
         if (semanticDelegate.isInitialized()) semantic.close()
         updates.close()
+        speech.close()
         super.onCleared()
     }
 }

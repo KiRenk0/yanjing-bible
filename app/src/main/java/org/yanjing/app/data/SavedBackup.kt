@@ -6,6 +6,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.yanjing.app.R
 import org.yanjing.app.core.BibleVersion
+import org.yanjing.app.core.HighlightColor
 import org.yanjing.app.core.Scripture
 import org.yanjing.app.core.TextNormalizer
 import org.yanjing.app.core.Verse
@@ -15,7 +16,7 @@ import java.io.InputStream
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 
-data class BackupPreview(val items: List<SavedVerse>, val skipped: Int) {
+data class BackupPreview(val items: List<SavedVerse>, val skipped: Int, val highlights: Map<String, HighlightColor> = emptyMap()) {
     fun summary(current: List<SavedVerse>): Triple<Int, Int, Int> {
         val ids = current.map { it.id }.toSet()
         val updates = items.count { it.id in ids }
@@ -48,10 +49,15 @@ object SavedBackup {
             item.noteUpdatedAt?.let { entry.put("noteUpdatedAt", it) }
         }
 
-    fun json(items: List<SavedVerse>, now: Long = System.currentTimeMillis()): ByteArray {
-        require(items.size <= MAX_ENTRIES)
+    /** Highlights are an optional member: earlier releases ignore it and still read the saved passages. */
+    fun json(items: List<SavedVerse>, now: Long = System.currentTimeMillis(), highlights: Map<String, HighlightColor> = emptyMap()): ByteArray {
+        require(items.size <= MAX_ENTRIES && highlights.size <= MAX_ENTRIES)
         return JSONObject().put("schema", 1).put("app", "yanjing").put("exportedAt", now)
-            .put("saved", JSONArray(items.map(::entry))).toString(2).toByteArray(Charsets.UTF_8).also { require(it.size <= MAX_BYTES) }
+            .put("saved", JSONArray(items.map(::entry))).also { root ->
+                if (highlights.isNotEmpty()) root.put("highlights", JSONArray(highlights.toSortedMap().map { (id, color) ->
+                    JSONObject().put("version", id.substringBefore('/')).put("key", id.substringAfter('/')).put("color", color.id)
+                }))
+            }.toString(2).toByteArray(Charsets.UTF_8).also { require(it.size <= MAX_BYTES) }
     }
 
     fun decode(input: InputStream, normalizer: TextNormalizer): BackupPreview {
@@ -85,7 +91,22 @@ object SavedBackup {
                 valid[item.id] = previous?.let { combine(it, item) } ?: item
             }
         }
-        return BackupPreview(valid.values.toList(), skipped)
+        val highlights = linkedMapOf<String, HighlightColor>()
+        if (root.has("highlights")) {
+            val marks = root.getJSONArray("highlights")
+            require(marks.length() <= MAX_ENTRIES)
+            repeat(marks.length()) { index ->
+                runCatching { decodeHighlight(marks.getJSONObject(index)) }.getOrNull()?.let { (id, color) -> highlights[id] = color }
+            }
+        }
+        return BackupPreview(valid.values.toList(), skipped, highlights)
+    }
+
+    private fun decodeHighlight(item: JSONObject): Pair<String, HighlightColor> {
+        val version = BibleVersion.entries.first { it.id == item.opt("version") }
+        val encoded = item.opt("key") as String
+        require(keyPattern.matches(encoded) && version.acceptsBook(requireNotNull(VerseKey.decode(encoded)).book))
+        return "${version.id}/$encoded" to requireNotNull(HighlightColor.find(item.opt("color") as String))
     }
 
     private fun readValue(reader: JsonReader, depth: Int): Any {

@@ -136,6 +136,37 @@ final class AppFlowTests: XCTestCase {
             app.terminate()
         }
     }
+    func testThemesPlansAndSettingsOffer() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en", "-language", "en", "-version", "kjv"]
+        app.launch()
+        let themes = app.buttons["themes"].firstMatch
+        XCTAssertTrue(app.buttons["chooseVersion"].waitForExistence(timeout: 30))
+        for _ in 0..<4 where !(themes.exists && themes.isHittable) { app.swipeUp() }
+        XCTAssertTrue(themes.isHittable)
+        capture("en-daily", app: app)
+        themes.tap()
+        let anxiety = app.buttons["theme.anxiety"].firstMatch
+        XCTAssertTrue(anxiety.waitForExistence(timeout: 10))
+        anxiety.tap()
+        XCTAssertTrue(app.buttons["passage.40:6:34"].firstMatch.waitForExistence(timeout: 30))
+        capture("en-theme", app: app)
+
+        selectTab("Devotions", app: app)
+        let plans = app.buttons["devotions.plans"].firstMatch
+        XCTAssertTrue(plans.waitForExistence(timeout: 10))
+        plans.tap()
+        let gospels = app.buttons["plan.gospels"].firstMatch
+        XCTAssertTrue(gospels.waitForExistence(timeout: 10))
+        gospels.tap()
+        XCTAssertTrue(app.buttons["plan.done"].waitForExistence(timeout: 10))
+        app.buttons["plan.done"].tap()
+        capture("en-plan", app: app)
+        app.buttons["plan.read"].tap()
+        XCTAssertTrue(app.buttons["reader.highlight"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["reader.speak"].exists)
+    }
+
     private func selectTab(_ label: String, app: XCUIApplication) {
         let bar = app.tabBars.firstMatch
         XCTAssertTrue(bar.waitForExistence(timeout: 10))

@@ -4,6 +4,7 @@ import CoreFoundation
 struct BackupPreview: Sendable {
     let items: [SavedPassage]
     let skipped: Int
+    var highlights: [String: HighlightColor] = [:]
 
     func summary(current: [SavedPassage]) -> (added: Int, merged: Int, skipped: Int) {
         let ids = Set(current.map(\.id))
@@ -34,6 +35,14 @@ enum SavedBackup {
         let app = "yanjing"
         let exportedAt: Int64
         let saved: [Entry]
+        /// Left out when empty: earlier releases ignore it and still read the saved passages.
+        let highlights: [Mark]?
+    }
+
+    private struct Mark: Encodable {
+        let version: String
+        let key: String
+        let color: HighlightColor
     }
 
     static func milliseconds(_ date: Date) -> Int64 {
@@ -59,15 +68,19 @@ enum SavedBackup {
         }
     }
 
-    static func json(_ items: [SavedPassage], now: Date = .now) throws -> Data {
-        guard items.count <= maxEntries else { throw Failure.invalid }
+    static func json(_ items: [SavedPassage], now: Date = .now, highlights: [String: HighlightColor] = [:]) throws -> Data {
+        guard items.count <= maxEntries, highlights.count <= maxEntries else { throw Failure.invalid }
         let entries = items.map { item in
             Entry(version: item.versionID, key: item.verse.id, text: item.verse.text, note: item.note, tags: item.tags,
                   savedAt: item.savedAt, updatedAt: item.updatedAt, noteUpdatedAt: item.noteUpdatedAt)
         }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        let data = try encoder.encode(Document(exportedAt: milliseconds(now), saved: entries))
+        let marks = highlights.sorted { $0.key < $1.key }.compactMap { id, color -> Mark? in
+            let parts = id.split(separator: "/", maxSplits: 1).map(String.init)
+            return parts.count == 2 ? Mark(version: parts[0], key: parts[1], color: color) : nil
+        }
+        let data = try encoder.encode(Document(exportedAt: milliseconds(now), saved: entries, highlights: marks.isEmpty ? nil : marks))
         guard data.count <= maxBytes else { throw Failure.invalid }
         return data
     }
@@ -100,7 +113,17 @@ enum SavedBackup {
             if let index = indices[item.id] { results[index] = combine(results[index], item); skipped += 1 }
             else { indices[item.id] = results.count; results.append(item) }
         }
-        return BackupPreview(items: results, skipped: skipped)
+        var highlights: [String: HighlightColor] = [:]
+        if let value = root["highlights"] {
+            guard let marks = value as? [Any], marks.count <= maxEntries else { throw Failure.invalid }
+            for case let mark as [String: Any] in marks {
+                guard let id = mark["version"] as? String, let version = TextVersion.all.first(where: { $0.id == id }),
+                      let encoded = mark["key"] as? String, let key = VerseKey(encoded: encoded), key.encoded == encoded, version.acceptsBook(key.book),
+                      let color = (mark["color"] as? String).flatMap(HighlightColor.init(rawValue:)) else { continue }
+                highlights["\(id)/\(encoded)"] = color
+            }
+        }
+        return BackupPreview(items: results, skipped: skipped, highlights: highlights)
     }
 
     // Foundation validates the JSON syntax but collapses repeated member names.

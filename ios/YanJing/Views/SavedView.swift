@@ -139,7 +139,8 @@ struct BackupActions: View {
                 Button(model.text("cancel"), role: .cancel) { preview = nil }
             } message: { pending in
                 let count = pending.summary(current: model.saved)
-                Text(model.text("backup.summary", count.added, count.merged, count.skipped) + "\n" + model.text("backup.merge.rule"))
+                let marks = pending.highlights.isEmpty ? "" : "\n" + model.text("backup.highlights", pending.highlights.count)
+                Text(model.text("backup.summary", count.added, count.merged, count.skipped) + marks + "\n" + model.text("backup.merge.rule"))
             }
         if let message { Text(model.text(message)).font(.footnote).foregroundStyle(.secondary) }
     }
@@ -151,7 +152,7 @@ struct BackupActions: View {
             if markdown {
                 data = SavedBackup.markdown(model.saved, title: model.text("notes.title"), noteLabel: model.text("passage.note"),
                     tagLabel: model.text("passage.tags"), sourceLabel: model.text("text.source"), reference: model.reference, versionTitle: model.versionTitle)
-            } else { data = try SavedBackup.json(model.saved) }
+            } else { data = try SavedBackup.json(model.saved, highlights: model.highlights) }
             self.markdown = markdown
             document = BackupDocument(data: data)
             exporter = true

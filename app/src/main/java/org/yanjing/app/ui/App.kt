@@ -38,6 +38,7 @@ private val destinations = listOf(
 fun YanJingApp(state: AppState, model: AppViewModel) {
     var destination by rememberSaveable { mutableIntStateOf(0) }
     var readerReturn by rememberSaveable { mutableStateOf<Int?>(null) }
+    var theme by rememberSaveable { mutableStateOf<String?>(null) }
     var versions by remember { mutableStateOf(false) }
     var legal by remember { mutableStateOf<String?>(null) }
     var showLegal by remember { mutableStateOf(false) }
@@ -55,11 +56,20 @@ fun YanJingApp(state: AppState, model: AppViewModel) {
         model.toggleSave(verse, version)
         scope.launch { snackbars.currentSnackbarData?.dismiss(); snackbars.showSnackbar(if (alreadySaved) tr(R.string.ui_7fa7b63b0e) else tr(R.string.ui_95c8e5c111)) }
     }
-    BackHandler(enabled = editing != null || (destination != 0 && state.detail == null)) {
+    LaunchedEffect(state.openDestination) {
+        state.openDestination?.let { requested ->
+            editing = null; theme = null; versions = false; showLegal = false; readerReturn = null
+            model.closeDetail()
+            destination = requested
+            model.destinationOpened()
+        }
+    }
+    BackHandler(enabled = editing != null || ((destination != 0 || theme != null) && state.detail == null)) {
         if (editing != null) {
             editing = null
             return@BackHandler
         }
+        if (destination == 0) { theme = null; return@BackHandler }
         if (destination == 4) destinationState.removeState("devotions")
         destination = if (destination == 1) readerReturn ?: 0 else 0
         readerReturn = null
@@ -67,6 +77,7 @@ fun YanJingApp(state: AppState, model: AppViewModel) {
     fun selectDestination(index: Int) {
         if (destination == 4 && index != 4) destinationState.removeState("devotions")
         if (destination != index) readerReturn = null
+        if (index == 0) theme = null
         destination = index
     }
 
@@ -116,7 +127,8 @@ fun YanJingApp(state: AppState, model: AppViewModel) {
                                 editing = null
                             }
                         } else when (destination) {
-                            0 -> MatchScreen(state, model, save, copy)
+                            0 -> theme?.let { selected -> ThemeScreen(selected, state, model, save, copy) { theme = null } }
+                                ?: MatchScreen(state, model, save, copy) { theme = it }
                             1 -> ReaderScreen(state, model)
                             2 -> SavedScreen(state, model, save, copy) { editing = it }
                             4 -> destinationState.SaveableStateProvider("devotions") {

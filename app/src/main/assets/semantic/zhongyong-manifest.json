@@ -14,8 +14,8 @@
   "onnxRuntime": "1.25.1",
   "sourceVersion": "zhongyong",
   "verses": 39,
-  "passages": 305,
-  "corpusSha256": "1274cc1382fd93f8885102939ca4c63b81c0907eefe62d42a6cdc7e10d0fb565",
+  "passages": 423,
+  "corpusSha256": "969c169adcebae99b260f18780745e03ccf0c2252af46e04b718234b2c8a3298",
   "files": {
     "bge-small-zh-int8.onnx": {
       "bytes": 24010842,
@@ -26,8 +26,8 @@
       "sha256": "45bbac6b341c319adc98a532532882e91a9cefc0329aa57bac9ae761c27b291c"
     },
     "zhongyong.i8": {
-      "bytes": 158620,
-      "sha256": "a2148ce4a088d0fdd823c752976d94e90887a5932567eae2746fe85d36d8c72d"
+      "bytes": 219980,
+      "sha256": "74b1c8140c4f0a0bb1e3b92ff00c149c6040753f763a0fb4266f9ad30fe90ab5"
     }
   }
 }

@@ -14,16 +14,16 @@
   "onnxRuntime": "1.25.1",
   "sourceVersion": "heart_sutra",
   "verses": 7,
-  "passages": 28,
-  "corpusSha256": "8316eb389c8cdb488ed69e97139ba819984686dfb4b211ef8fb96bd62c5104f2",
+  "passages": 37,
+  "corpusSha256": "8357bcd6c49c4a4c9e9591b08fd99e4eec0a8c51157da0a850323249f3289de5",
   "files": {
     "bge-small-zh-int8.onnx": {
       "bytes": 24010842,
       "sha256": "15b717c382bcb518ba457b93ea6850ede7f4f1cd8937454aa06972366cd19bcc"
     },
     "heart_sutra.i8": {
-      "bytes": 14580,
-      "sha256": "94f0f7257e2f6c03230f76e065195a2c7c515ca1043d007b966aa7c90a0ee039"
+      "bytes": 19260,
+      "sha256": "731c5888d129bafde31a3555522072d35f74cf6e345d5b585476c50d97fa2d3d"
     },
     "vocab.txt": {
       "bytes": 109540,

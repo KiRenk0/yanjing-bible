@@ -47,17 +47,51 @@ final class LibraryTests: XCTestCase {
         let tokenizer = try WordPieceTokenizer(vocabulary: String(contentsOf: root.appendingPathComponent("semantic/vocab.txt"), encoding: .utf8).components(separatedBy: "\n"))
         for fixture in fixtures { XCTAssertEqual(tokenizer.encode(fixture.text), fixture.ids, fixture.text) }
     }
-    func testActualOfflineModelRetrievalAndCorpusSwitch() throws {
+    func testActualOfflineModelRetrievalAndCorpusSwitch() async throws {
         let semantic = try SemanticSearch(root: root)
         let vector = try semantic.embedding("我想喝水")
         XCTAssertEqual(vector.count, 512)
         XCTAssertEqual(vector.reduce(Float(0)) { $0 + $1*$1 }, 1, accuracy: 0.001)
-        for index in ["verses", "quran", "analects", "lotus_sutra", "verses"] {
-            let query = index == "analects" ? "学习要结合思考" : index == "lotus_sutra" ? "若有无量百千万亿众生受诸苦恼" : "帮助别人"
-            let hits = try semantic.nearest(query, index: index)
-            XCTAssertFalse(hits.isEmpty, index)
-            XCTAssertTrue(hits.allSatisfy { $0.1.isFinite })
-            if index == "analects" { XCTAssertTrue(hits.prefix(5).contains { $0.0 == VerseKey(68,2,15) }) }
+        let library = Library(root: root)
+        for id in ["cuvs", "quran_zh", "analects", "lotus_sutra", "cuvs"] {
+            let query = id == "analects" ? "学习要结合思考" : id == "lotus_sutra" ? "若有无量百千万亿众生受诸苦恼" : "帮助别人"
+            let hits = try await library.search(query, version: TextVersion.find(id), modes: [.semantic], testament: 0).hits
+            XCTAssertFalse(hits.isEmpty, id)
+            XCTAssertTrue(hits.allSatisfy { $0.score.isFinite })
+            if id == "analects" { XCTAssertTrue(hits.prefix(5).contains { $0.verse.key == VerseKey(68,2,15) }) }
+        }
+        // A testament filter applies before the candidate limit, so each side fills its own results.
+        for testament in [1, 2] {
+            let hits = try await library.search("不要忧虑", version: TextVersion.find("cuvs"), modes: [.semantic], testament: testament).hits
+            XCTAssertFalse(hits.isEmpty)
+            XCTAssertTrue(hits.allSatisfy { ($0.verse.key.book < 40) == (testament == 1) })
+        }
+    }
+    func testWordEvidenceMatchesAndroidFixture() throws {
+        struct Item: Decodable { let key: String; let score: Double }
+        struct Case: Decodable { let version: String; let query: String; let seeds: [String]; let evidence: [Item] }
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "semantic-evidence-fixture", withExtension: "json"))
+        struct Expression: Decodable { let version: String; let phrases: [String]; let keys: [String] }
+        let expressions = try JSONDecoder().decode([Expression].self, from: Data(contentsOf: root.appendingPathComponent("expressions.json")))
+        let concepts = try SemanticConcepts(contents: String(contentsOf: root.appendingPathComponent("semantic/concepts.txt"), encoding: .utf8))
+        for item in try JSONDecoder().decode([Case].self, from: Data(contentsOf: url)) {
+            var phrases: [VerseKey: [String]] = [:]
+            for group in expressions where group.version == item.version {
+                for key in group.keys.compactMap(VerseKey.init(encoded:)) { phrases[key, default: []] += group.phrases }
+            }
+            let stream = StreamedEvidence(item.query, concepts: concepts, phrases: phrases)
+            let contents = try String(contentsOf: root.appendingPathComponent("bibles/\(item.version).tsv"), encoding: .utf8)
+            for line in contents.split(whereSeparator: \.isNewline) where !line.hasPrefix("#") {
+                let fields = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+                stream.add(Verse(key: VerseKey(Int(fields[0])!, Int(fields[1])!, Int(fields[2])!), text: fields[3], normalized: fields[4],
+                                 gloss: fields.count > 5 ? fields[5] : ""))
+            }
+            let evidence = stream.finish()
+            XCTAssertEqual(evidence.seeds, Set(item.seeds.compactMap(VerseKey.init(encoded:))), item.query)
+            for expected in item.evidence {
+                let key = try XCTUnwrap(VerseKey(encoded: expected.key))
+                XCTAssertEqual(evidence[key], expected.score, accuracy: 1e-9, "\(item.query) \(expected.key)")
+            }
         }
     }
     @MainActor func testLanguageChangesKeepSavedDataAndTextVersionIndependent() async throws {

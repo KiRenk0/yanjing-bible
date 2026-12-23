@@ -5,14 +5,36 @@ actor Library {
     let root: URL
     private var cache: [String: [Verse]] = [:]
     private var semantic: SemanticSearch?
+    private var english: SemanticSearch?
+    private let pack: EnglishManifest?
     private var latinMap: [VerseKey: [VerseKey]]?
     private var inverseLatinMap: [VerseKey: [VerseKey]]?
     private var bridges: [String: String]?
+    private var concepts: SemanticConcepts?
+    private var expressions: [Expression]?
     private let encodeQuery: (@Sendable (String) throws -> [Float])?
     init(root: URL, encodeQuery: (@Sendable (String) throws -> [Float])? = nil) {
         self.root = root
         self.encodeQuery = encodeQuery
+        pack = try? EnglishManifest.load(root: root)
     }
+
+    /// English questions use the English pack when it is installed. A Vulgate reader may well be typing Latin.
+    private func usesEnglish(_ raw: String, _ version: TextVersion) -> Bool {
+        version.group == "bible" && version.id != "vulgate" && pack?.installed == true && EnglishManifest.accepts(raw)
+    }
+    private func englishCandidates(_ raw: String, limit: Int, accepts: (VerseKey) -> Bool) throws -> [(VerseKey, Double)] {
+        guard let pack else { throw LibraryError.invalidData("english pack") }
+        // One native model at a time keeps memory use the same as before the English pack.
+        semantic = nil
+        let encoder: SemanticSearch
+        if let english { encoder = english } else { encoder = try SemanticSearch(english: pack); english = encoder }
+        let found = try SemanticIndex.nearest(file: pack.file("kjv.i8"), dimensions: pack.dimensions, vectors: [encoder.embedding(raw)],
+                                              limit: limit, minimum: EnglishManifest.minimumCosine, accepts: accepts)
+        let floor = (found.first?.1 ?? 0) - EnglishManifest.maximumGap
+        return found.filter { $0.1 >= floor }
+    }
+    func releaseEnglish() { english = nil }
 
     private func scanVerses(_ version: TextVersion, visit: (Verse) -> Bool) throws {
         let file = try FileHandle(forReadingFrom: root.appendingPathComponent("bibles/\(version.id).tsv"))
@@ -115,27 +137,82 @@ actor Library {
         return alignment.mapValues { $0.compactMap { texts[$0] } }
     }
 
+    private func expressionGroups(_ version: TextVersion) throws -> [Expression] {
+        if expressions == nil {
+            expressions = try JSONDecoder().decode([Expression].self, from: Data(contentsOf: root.appendingPathComponent("expressions.json")))
+        }
+        return (expressions ?? []).filter { $0.version == version.index || (version.group == "bible" && $0.version == "bible") }
+    }
+
+    private func queryVector(_ raw: String) throws -> [Float] {
+        if let encodeQuery { return try encodeQuery(raw) }
+        english = nil
+        if let semantic { return try semantic.embedding(raw) }
+        let created = try SemanticSearch(root: root)
+        semantic = created
+        return try created.embedding(raw)
+    }
+
+    /// The Chinese text that a translation's shared index was built from.
+    private func canonicalVersion(_ version: TextVersion) -> TextVersion {
+        switch version.group {
+        case "bible": return TextVersion.find("cuvs")
+        case "quran": return TextVersion.find("quran_zh")
+        default: return version
+        }
+    }
+
+    /// Canonical keys ranked by meaning plus bounded word evidence, as in Android's SemanticRepository.
+    /// Rejected verses are filtered before the candidate limit, so they cannot crowd out accepted ones.
+    private func ranked(_ version: TextVersion, raw: String, vector: [Float], accepts: (VerseKey) -> Bool) throws -> [(VerseKey, Double)] {
+        let table: SemanticConcepts
+        if let concepts { table = concepts } else {
+            table = try SemanticConcepts(contents: String(contentsOf: root.appendingPathComponent("semantic/concepts.txt"), encoding: .utf8))
+            concepts = table
+        }
+        let canonical = canonicalVersion(version)
+        var phrases: [VerseKey: [String]] = [:]
+        for group in try expressionGroups(canonical) {
+            for key in group.keys.compactMap(VerseKey.init(encoded:)) { phrases[key, default: []] += group.phrases }
+        }
+        let stream = StreamedEvidence(raw, concepts: table, phrases: phrases)
+        if let cached = cache[canonical.id] {
+            for (index, verse) in cached.enumerated() {
+                if index % 128 == 0 { try Task.checkCancellation() }
+                stream.add(verse)
+            }
+        } else { try scanVerses(canonical) { stream.add($0); return true } }
+        let evidence = stream.finish()
+        let candidates = try SemanticIndex.nearest(root: root, index: version.index, vectors: [vector], limit: 120,
+                                                   minimum: SemanticScore.minimumCosine, include: evidence.seeds, accepts: accepts)
+        return SemanticScore.rank(candidates, evidence: evidence)
+    }
+
     private func nearest(_ version: TextVersion, vectors: [[Float]], excluded: Set<VerseKey> = []) throws -> [SearchHit] {
         if version.id == "vulgate" { _ = try displayKeys(version, VerseKey(1, 1, 1)) }
         let reverse = version.id == "vulgate" ? inverseLatinMap : nil
         let candidates = try SemanticIndex.nearest(root: root, index: version.index, vectors: vectors, excluded: excluded) {
             reverse == nil || reverse?[$0] != nil
         }
+        return try semanticHits(version, candidates: candidates)
+    }
+
+    private func semanticHits(_ version: TextVersion, candidates: [(VerseKey, Double)]) throws -> [SearchHit] {
         let alignments = try candidates.map { try displayKeys(version, $0.0) }
         let texts = try versesAt(version, keys: Set(alignments.flatMap { $0 }))
         var seen = Set<VerseKey>()
-        return Array(zip(candidates, alignments).flatMap { candidate, keys in
-            keys.compactMap { key -> SearchHit? in
-                guard let verse = texts[key], seen.insert(key).inserted else { return nil }
-                return SearchHit(verse: verse, modes: [.semantic], score: candidate.1)
+        var hits: [SearchHit] = []
+        for (candidate, keys) in zip(candidates, alignments) {
+            for key in keys {
+                guard let verse = texts[key], seen.insert(key).inserted else { continue }
+                hits.append(SearchHit(verse: verse, modes: [.semantic], score: candidate.1))
             }
-        }.prefix(5))
+        }
+        return Array(hits.prefix(5))
     }
 
-    private func strongGroups(_ groups: [SearchGroup]) -> [SearchGroup] {
-        let best = groups.flatMap(\.hits).map(\.score).max() ?? 1
-        let cutoff = max(SemanticIndex.minimum, best - SemanticIndex.scoreGap)
-        return groups.map { SearchGroup(version: $0.version, hits: $0.hits.filter { $0.score >= cutoff }) }
+    private func strongGroups(_ groups: [SearchGroup], cutoff: Double) -> [SearchGroup] {
+        groups.map { SearchGroup(version: $0.version, hits: $0.hits.filter { $0.score >= cutoff }) }
     }
 
     func related(_ version: TextVersion, key: VerseKey, across: Bool, versions: [TextVersion]) throws -> [SearchGroup]? {
@@ -144,11 +221,13 @@ actor Library {
         let vectors = try SemanticIndex.vectors(root: root, index: version.index, keys: source)
         guard !vectors.isEmpty else { return nil }
         let targets = across ? versions.filter { $0.index != version.index } : [version]
-        return try strongGroups(targets.map { target in
+        let groups = try targets.map { target -> SearchGroup in
             try Task.checkCancellation()
             let hits = try nearest(target, vectors: vectors, excluded: across ? [] : source)
             return SearchGroup(version: target, hits: hits.filter { $0.verse.key != key })
-        }).filter { !$0.hits.isEmpty }
+        }
+        let best = groups.flatMap(\.hits).map(\.score).max() ?? 1
+        return strongGroups(groups, cutoff: max(SemanticIndex.minimum, best - SemanticIndex.scoreGap)).filter { !$0.hits.isEmpty }
     }
 
     func searchAll(_ raw: String, versions: [TextVersion], modes: Set<SearchMode>) throws -> SearchResult {
@@ -185,26 +264,38 @@ actor Library {
         let wantsSemantic = modes.contains(.semantic)
         var vector: [Float]?
         var unavailable = false
-        if wantsSemantic {
+        var englishGroup: SearchGroup?
+        // The Chinese model cannot judge an English question, so the other texts are searched by their words only.
+        let englishVersion = wantsSemantic ? versions.first { usesEnglish(raw, $0) } : nil
+        if let englishVersion {
             do {
-                if let encodeQuery { vector = try encodeQuery(raw) }
-                else {
-                    if semantic == nil { semantic = try SemanticSearch(root: root) }
-                    vector = try semantic?.embedding(raw)
-                }
+                let candidates = try englishCandidates(raw, limit: 5) { _ in true }
+                englishGroup = SearchGroup(version: englishVersion, hits: try semanticHits(englishVersion, candidates: candidates))
+            } catch is CancellationError { throw CancellationError() }
+            catch { unavailable = true }
+        } else if wantsSemantic {
+            do {
+                vector = try queryVector(raw)
                 try Task.checkCancellation()
             } catch is CancellationError { throw CancellationError() }
             catch { unavailable = true }
         }
-        var semanticHits: [SearchGroup] = []
+        var semanticGroups: [SearchGroup] = []
         if let vector {
             for version in versions {
-                do { semanticHits.append(SearchGroup(version: version, hits: try nearest(version, vectors: [vector]))) }
+                do {
+                    if version.id == "vulgate" { _ = try displayKeys(version, VerseKey(1, 1, 1)) }
+                    let reverse = version.id == "vulgate" ? inverseLatinMap : nil
+                    let candidates = try ranked(version, raw: raw, vector: vector) { reverse == nil || reverse?[$0] != nil }
+                    semanticGroups.append(SearchGroup(version: version, hits: try semanticHits(version, candidates: Array(candidates.prefix(5)))))
+                }
                 catch is CancellationError { throw CancellationError() }
                 catch { unavailable = true }
             }
         }
-        let meaning = Dictionary(uniqueKeysWithValues: strongGroups(semanticHits).map { ($0.id, $0.hits) })
+        let cutoff = SemanticScore.cutoff(best: semanticGroups.flatMap(\.hits).map(\.score).max() ?? 1)
+        var meaning = Dictionary(uniqueKeysWithValues: strongGroups(semanticGroups, cutoff: cutoff).map { ($0.id, $0.hits) })
+        if let englishGroup { for version in versions { meaning[version.id] = version == englishGroup.version ? englishGroup.hits : [] } }
         var groups: [SearchGroup] = []
         for version in versions {
             try Task.checkCancellation()
@@ -229,9 +320,7 @@ actor Library {
         let queryTokens = TextTools.tokens(query)
         var expanded = Set<VerseKey>()
         if modes.contains(.expression) {
-            let file = root.appendingPathComponent("expressions.json")
-            let groups = try JSONDecoder().decode([Expression].self, from: Data(contentsOf: file))
-            for group in groups where group.version == version.index || (version.group == "bible" && group.version == "bible") {
+            for group in try expressionGroups(version) {
                 if group.phrases.contains(where: { phrase in
                     let normalized = TextTools.normalize(phrase)
                     return query.count >= 2 && (query.contains(normalized) || normalized.contains(query))
@@ -282,57 +371,91 @@ actor Library {
         }
         let query = TextTools.normalize(raw, arabic: version.isRTL, latin: version.id == "vulgate")
         guard !query.isEmpty, raw.count <= 200 else { return SearchResult(hits: [], semanticUnavailable: false) }
-        var scores: [VerseKey: Double] = [:]
-        var hitsByKey: [VerseKey: Verse] = [:]
-        var matches: [VerseKey: Set<SearchMode>] = [:]
-        func add(_ verse: Verse, mode: SearchMode, score: Double) {
-            scores[verse.key, default: 0] += score
-            hitsByKey[verse.key] = verse
-            matches[verse.key, default: []].insert(mode)
-        }
+        let byKey = Dictionary(uniqueKeysWithValues: corpus.map { ($0.key, $0) })
+        var keywords: [VerseKey] = []
+        var expressionScores: [VerseKey: Double] = [:]
+        var strongExpressions = Set<VerseKey>()
+        var exactExpressions = Set<VerseKey>()
         if modes.contains(.keyword) || modes.contains(.expression) {
             let queryTokens = TextTools.tokens(query)
             for (i, verse) in corpus.enumerated() {
                 if i % 128 == 0 { try Task.checkCancellation() }
-                let normalized = verse.normalized
-                let exact = normalized.contains(query)
-                if modes.contains(.keyword), exact { add(verse, mode: .keyword, score: 2) }
+                let exact = verse.normalized.contains(query)
+                if modes.contains(.keyword), exact { keywords.append(verse.key) }
                 if modes.contains(.expression) {
-                    let candidate = TextTools.tokens(normalized + TextTools.normalize(verse.gloss))
+                    let candidate = TextTools.tokens(verse.normalized + TextTools.normalize(verse.gloss))
                     let overlap = Double(queryTokens.intersection(candidate).count) / Double(max(1, queryTokens.count))
-                    if exact || (queryTokens.count >= 2 && overlap >= 0.55) { add(verse, mode: .expression, score: exact ? 2 : overlap * 0.4) }
+                    if exact { expressionScores[verse.key] = 2; strongExpressions.insert(verse.key) }
+                    else if queryTokens.count >= 2 && overlap >= 0.55 { expressionScores[verse.key] = overlap * 0.4 }
                 }
             }
             if modes.contains(.expression) {
-                let file = root.appendingPathComponent("expressions.json")
-                let groups = try JSONDecoder().decode([Expression].self, from: Data(contentsOf: file))
-                let byKey = Dictionary(uniqueKeysWithValues: corpus.map { ($0.key, $0) })
-                for group in groups where group.version == version.index || (version.group == "bible" && group.version == "bible") {
-                    if group.phrases.contains(where: { let p = TextTools.normalize($0); return query.count >= 2 && (query.contains(p) || p.contains(query)) }) {
-                        for encoded in group.keys { if let key = VerseKey(encoded: encoded), let verse = byKey[key] { add(verse, mode: .expression, score: 2) } }
+                for group in try expressionGroups(version) {
+                    let phrases = group.phrases.map { TextTools.normalize($0) }
+                    guard query.count >= 2, phrases.contains(where: { query.contains($0) || $0.contains(query) }) else { continue }
+                    for key in try group.keys.compactMap(VerseKey.init(encoded:)).flatMap({ try displayKeys(version, $0) }) where byKey[key] != nil {
+                        expressionScores[key, default: 0] += 2
+                        strongExpressions.insert(key)
+                        if phrases.contains(query) { exactExpressions.insert(key) }
                     }
                 }
             }
         }
         var unavailable = false
+        var meaning: [(key: VerseKey, score: Double)]?
         if modes.contains(.semantic) {
             do {
-                if semantic == nil { semantic = try SemanticSearch(root: root) }
-                let candidates = try semantic!.nearest(raw, index: version.index)
-                let byKey = Dictionary(uniqueKeysWithValues: corpus.map { ($0.key, $0) })
-                let mapping = version.id == "vulgate" ? try latinMappings() : [:]
-                var reverse: [VerseKey: [VerseKey]] = [:]
-                for (key, values) in mapping { for value in values { reverse[value, default: []].append(key) } }
-                for (rank, candidate) in candidates.enumerated() {
-                    let keys = version.id == "vulgate" ? reverse[candidate.0, default: []] : [candidate.0]
-                    for key in keys { if let verse = byKey[key] { add(verse, mode: .semantic, score: 0.7 / (1 + Double(rank) * 0.05)) } }
+                var display: [VerseKey: [VerseKey]] = [:]
+                func accepts(_ key: VerseKey) -> Bool {
+                    if display[key] == nil { display[key] = ((try? displayKeys(version, key)) ?? []).filter { byKey[$0] != nil } }
+                    return display[key]?.isEmpty == false
+                }
+                let candidates: [(VerseKey, Double)]
+                if usesEnglish(raw, version) { candidates = try englishCandidates(raw, limit: 60, accepts: accepts) }
+                else {
+                    let vector = try queryVector(raw)
+                    try Task.checkCancellation()
+                    candidates = try ranked(version, raw: raw, vector: vector, accepts: accepts)
+                }
+                var seen = Set<VerseKey>()
+                meaning = candidates.flatMap { candidate in
+                    (display[candidate.0] ?? []).filter { seen.insert($0).inserted }.map { (key: $0, score: candidate.1) }
                 }
             } catch is CancellationError { throw CancellationError() }
             catch { unavailable = true }
         }
         try Task.checkCancellation()
-        let ranked = scores.keys.sorted { scores[$0]! == scores[$1]! ? $0.encoded < $1.encoded : scores[$0]! > scores[$1]! }.prefix(80)
-        return SearchResult(hits: ranked.compactMap { key in hitsByKey[key].map { .init(verse: $0, modes: matches[key, default: []], score: scores[key]!) } }, semanticUnavailable: unavailable)
+        // The same fusion as Android's HybridSearch: weak word overlap cannot bring back a verse that
+        // the available semantic ranking rejected, and exact text or exact expressions stay on top.
+        let accepted = meaning.map { Set($0.map(\.key)) }
+        let expressions = expressionScores.keys.filter { key in
+            strongExpressions.contains(key) || accepted == nil || accepted?.contains(key) == true
+        }.sorted { expressionScores[$0]! == expressionScores[$1]! ? $0.encoded < $1.encoded : expressionScores[$0]! > expressionScores[$1]! }
+        var matches: [VerseKey: Set<SearchMode>] = [:]
+        var fusion: [VerseKey: Double] = [:]
+        func add(_ keys: [VerseKey], mode: SearchMode, weight: Double) {
+            for (rank, key) in keys.enumerated() {
+                matches[key, default: []].insert(mode)
+                fusion[key, default: 0] += weight / Double(41 + rank)
+            }
+        }
+        add(keywords, mode: .keyword, weight: 1.1)
+        add(expressions, mode: .expression, weight: 1)
+        if let meaning { add(meaning.map(\.key), mode: .semantic, weight: 1.2) }
+        let semanticScores = Dictionary(uniqueKeysWithValues: (meaning ?? []).map { ($0.key, $0.score) })
+        let ranking = matches.keys.map { key -> (key: VerseKey, priority: Int, score: Double) in
+            let priority = matches[key]?.contains(.keyword) == true ? 2 : exactExpressions.contains(key) ? 1 : 0
+            let fused = fusion[key] ?? 0
+            return (key, priority, meaning == nil ? fused : (semanticScores[key] ?? 0) + 0.02 * fused)
+        }.sorted { left, right in
+            if left.priority != right.priority { return left.priority > right.priority }
+            if left.score != right.score { return left.score > right.score }
+            return left.key.encoded < right.key.encoded
+        }
+        let hits = ranking.prefix(80).compactMap { item in
+            byKey[item.key].map { SearchHit(verse: $0, modes: matches[item.key] ?? [], score: item.score) }
+        }
+        return SearchResult(hits: hits, semanticUnavailable: unavailable)
     }
 
     private func latinMappings() throws -> [VerseKey: [VerseKey]] {

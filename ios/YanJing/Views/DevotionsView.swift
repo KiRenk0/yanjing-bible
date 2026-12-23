@@ -19,6 +19,14 @@ struct DevotionsView: View {
                         }
                     }
                     Section {
+                        NavigationLink { PlanListView() } label: {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Label(model.text("reading.plans"), systemImage: "calendar").font(.headline)
+                                Text(model.text("reading.plans.hint")).font(.subheadline).foregroundStyle(.secondary)
+                            }.padding(.vertical, 8)
+                        }.accessibilityIdentifier("devotions.plans")
+                    }
+                    Section {
                         NavigationLink { PrayerListView(catalog: catalog) } label: {
                             VStack(alignment: .leading, spacing: 8) {
                                 Label(model.text("devotions.prayers"), systemImage: "text.book.closed").font(.headline)
@@ -76,7 +84,7 @@ struct PrayerView: View {
     var body: some View {
         List {
             Section { DevotionParagraph(text: prayer.text.resolve(model.language.resolved)).padding(.vertical, 12) }
-            Section { PrayerActions(title: prayer.title.resolve(model.language.resolved), text: prayer.text.resolve(model.language.resolved)) }
+            Section { PrayerActions(spoken: true, title: prayer.title.resolve(model.language.resolved), text: prayer.text.resolve(model.language.resolved)) }
             Section { Text(edition.resolve(model.language.resolved)).font(.footnote).foregroundStyle(.secondary) }
         }.navigationTitle(prayer.title.resolve(model.language.resolved)).navigationBarTitleDisplayMode(.inline)
     }
@@ -120,7 +128,7 @@ struct RosaryView: View {
                             if let content = prayer?.text ?? mystery?.meditation { DevotionParagraph(text: text(content)) }
                         }.padding(.vertical, 12)
                     }
-                    if let prayer { Section { PrayerActions(title: text(prayer.title), text: text(prayer.text)) } }
+                    if let prayer { Section { PrayerActions(spoken: true, title: text(prayer.title), text: text(prayer.text)) } }
                 } else { Section { Text(model.text("devotions.completeHint")).padding(.vertical, 12) } }
             }
             .onChange(of: position) { _, _ in proxy.scrollTo("rosaryTop", anchor: .top) }
@@ -222,13 +230,23 @@ private struct DevotionParagraph: View {
 
 private struct PrayerActions: View {
     @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var speech: SpeechReader
+    var spoken = false
     let title: String
     let text: String
     var body: some View {
         HStack {
             Button(model.text("copy"), systemImage: "doc.on.doc") { UIPasteboard.general.string = title + "\n" + text }.accessibilityIdentifier("devotions.copy")
             Spacer()
+            if spoken {
+                SpeechButton {
+                    speech.speak([SpeechItem(id: "prayer", text: text)], language: model.language.resolved == "en" ? "en-US" : model.language.resolved == "zh-Hant" ? "zh-TW" : "zh-CN")
+                }.accessibilityIdentifier("devotions.speak")
+                Spacer()
+            }
             ShareLink(item: title + "\n" + text) { Label(model.text("share"), systemImage: "square.and.arrow.up") }
         }.buttonStyle(.borderless)
+        .onChange(of: text) { _, _ in speech.stop() }
+        .onDisappear { if spoken { speech.stop() } }
     }
 }

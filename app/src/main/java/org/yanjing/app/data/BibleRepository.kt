@@ -64,13 +64,22 @@ class BibleRepository(context: Context) {
 
     suspend fun textMatches(version: BibleVersion, raw: String, modes: Set<SearchMode>, limit: Int): List<SearchHit> = withContext(Dispatchers.IO) {
         streamTextMatches(raw, normalizer, version, modes, limit, resolve = { displayKeys(version, it) }) { visit ->
-            assets.open("bibles/${version.id}.tsv").bufferedReader().useLines { lines ->
-                for (line in lines) {
-                    ensureActive()
-                    if (line.isNotBlank() && !line.startsWith('#') && !visit(parse(line))) break
-                }
+            scanVerses(version, { ensureActive() }, visit)
+        }
+    }
+
+    private fun scanVerses(version: BibleVersion, checkpoint: () -> Unit, visit: (Verse) -> Boolean) {
+        assets.open("bibles/${version.id}.tsv").bufferedReader().useLines { lines ->
+            for (line in lines) {
+                checkpoint()
+                if (line.isNotBlank() && !line.startsWith('#') && !visit(parse(line))) break
             }
         }
+    }
+
+    /** Read every verse once without keeping the corpus in memory. */
+    suspend fun forEachVerse(version: BibleVersion, visit: (Verse) -> Unit) = withContext(Dispatchers.IO) {
+        scanVerses(version, { ensureActive() }) { visit(it); true }
     }
 
     suspend fun versesAt(version: BibleVersion, keys: Set<VerseKey>): Map<VerseKey, Verse> = withContext(Dispatchers.IO) {
@@ -99,8 +108,19 @@ class BibleRepository(context: Context) {
         val entries = backup.items.mapNotNull { item ->
             bundled[item.version]?.get(item.verse.key)?.let { item.copy(verse = it) }
         }
-        return BackupPreview(entries, backup.skipped + backup.items.size - entries.size)
+        val marked = backup.highlights.keys.groupBy({ it.substringBefore('/') }, { requireNotNull(VerseKey.decode(it.substringAfter('/'))) })
+            .flatMap { (id, keys) -> versesAt(BibleVersion.entries.first { it.id == id }, keys.toSet()).keys.map { "$id/${it.encoded}" } }.toSet()
+        return BackupPreview(entries, backup.skipped + backup.items.size - entries.size, backup.highlights.filterKeys { it in marked })
     }
+
+    /** The reader's own translation for shared scriptures; the only text for a classic. */
+    fun versionFor(key: VerseKey): BibleVersion = Classics.forBook(key.book)?.version
+        ?: if (key.scripture == Scripture.QURAN) preferredVersion(Scripture.QURAN, BibleVersion.QURAN_ZH)
+        else preferredVersion(Scripture.BIBLE, BibleVersion.CUVS)
+
+    /** Curated canonical keys as readable passages, grouped by text in their given order. */
+    suspend fun passages(keys: List<VerseKey>): List<Pair<BibleVersion, List<Verse>>> =
+        keys.groupBy(::versionFor).map { (version, group) -> version to canonicalPassage(version, group) }.filter { it.second.isNotEmpty() }
 
     suspend fun canonicalPassage(version: BibleVersion, keys: List<VerseKey>): List<Verse> {
         val display = keys.flatMap { displayKeys(version, it) }.distinct()

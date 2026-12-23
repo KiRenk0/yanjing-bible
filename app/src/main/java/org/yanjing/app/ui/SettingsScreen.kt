@@ -10,6 +10,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -68,7 +69,8 @@ fun SettingsScreen(state: AppState, model: AppViewModel, onVersions: () -> Unit,
             }
         }
         item { UpdateSettings(model.updates) }
-        item { Column { BackupActions(state.saved, model, state.savedReady) } }
+        item { EnglishPackSettings(model) }
+        item { Column { BackupActions(state.saved, model, state.savedReady, state.highlights) } }
         item {
             OutlinedCard {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -136,4 +138,29 @@ fun SettingsScreen(state: AppState, model: AppViewModel, onVersions: () -> Unit,
     if (clearHistory) AlertDialog(onDismissRequest = { clearHistory = false }, title = { Text(tr(R.string.ui_5fb94d43ef)) }, text = { Text(tr(R.string.ui_f423d22508, state.history.size)) },
         confirmButton = { TextButton(onClick = { model.clearHistory(); clearHistory = false }) { Text(tr(R.string.ui_1ef3de06b3)) } },
         dismissButton = { TextButton(onClick = { clearHistory = false }) { Text(tr(R.string.ui_2cd0f3be87)) } })
+}
+
+@Composable
+private fun EnglishPackSettings(model: AppViewModel) {
+    val pack by model.englishPack.state.collectAsState()
+    val size = remember { (model.englishPack.bytes + 999_999) / 1_000_000 }
+    OutlinedCard(Modifier.testTag("english.pack")) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(tr(R.string.english_search), style = MaterialTheme.typography.titleSmall)
+            Text(tr(R.string.english_search_hint, size), style = MaterialTheme.typography.bodyMedium)
+            val progress = pack.progress
+            when {
+                progress != null -> {
+                    LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
+                    TextButton(onClick = model::cancelEnglish) { Text(tr(R.string.english_pause, progress)) }
+                }
+                pack.installed -> {
+                    Text(tr(R.string.english_installed), color = MaterialTheme.colorScheme.primary)
+                    TextButton(onClick = model::removeEnglish, modifier = Modifier.testTag("english.remove")) { Text(tr(R.string.english_remove)) }
+                }
+                else -> Button(onClick = model::installEnglish, modifier = Modifier.testTag("english.install")) { Text(tr(R.string.english_download, size)) }
+            }
+            pack.message?.let { Text(tr(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+        }
+    }
 }

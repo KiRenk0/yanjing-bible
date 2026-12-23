@@ -93,9 +93,9 @@
       "verseCounts": [
         16
       ],
-      "hints": 4,
+      "glosses": 16,
       "verses": 16,
-      "sha256": "fdd2f410da09292ad06489ef0225a15a540572612da3577206e06fe72d569447",
+      "sha256": "792af9c819b56a6ee97f2f3805641e8699bec8c386dd9d1a8614f9231fdfc8bc",
       "version": "GREAT_LEARNING",
       "chapterNames": [
         "大学"
@@ -110,9 +110,9 @@
       "verseCounts": [
         39
       ],
-      "hints": 4,
+      "glosses": 39,
       "verses": 39,
-      "sha256": "1274cc1382fd93f8885102939ca4c63b81c0907eefe62d42a6cdc7e10d0fb565",
+      "sha256": "969c169adcebae99b260f18780745e03ccf0c2252af46e04b718234b2c8a3298",
       "version": "DOCTRINE_MEAN",
       "chapterNames": [
         "中庸"
@@ -140,9 +140,9 @@
         64,
         64
       ],
-      "hints": 10,
+      "glosses": 554,
       "verses": 690,
-      "sha256": "b446bf5a3e3530926da5aab4f5a4c32c11041194b2abc0f325ef7f93e658920a",
+      "sha256": "1f4691fcd777dce0288c194cbd2f8fef381417ec0256c62c3fb253ecb5006315",
       "version": "MENCIUS",
       "chapterNames": [
         "梁惠王上",
@@ -170,9 +170,9 @@
       "verseCounts": [
         7
       ],
-      "hints": 3,
+      "glosses": 6,
       "verses": 7,
-      "sha256": "8316eb389c8cdb488ed69e97139ba819984686dfb4b211ef8fb96bd62c5104f2",
+      "sha256": "8357bcd6c49c4a4c9e9591b08fd99e4eec0a8c51157da0a850323249f3289de5",
       "version": "HEART_SUTRA",
       "chapterNames": [
         "般若波罗蜜多心经"
@@ -218,9 +218,9 @@
         3,
         3
       ],
-      "hints": 4,
+      "glosses": 85,
       "verses": 127,
-      "sha256": "66280e1a431ab56b4d0464f2ea16036ca6436f22c034642d12be7dd844722c4b",
+      "sha256": "cba778df79d6223fd12680763c94f5e520a88b1cab06bb178574fcedf3d3a37f",
       "version": "DIAMOND_SUTRA",
       "chapterNames": [
         "法会因由分第一",
@@ -346,9 +346,9 @@
         1,
         1
       ],
-      "hints": 10,
+      "glosses": 81,
       "verses": 81,
-      "sha256": "31ba77c395a00449ee91d4defae84a60ffbc4af3bf0a1f520c505d5c7f065223",
+      "sha256": "3f34fb124b32d2dba1f4fc19df98c265d17e708a48a291de00e87453b89a662e",
       "version": "TAO_TE_CHING",
       "chapterNames": [
         "第1章",
@@ -475,9 +475,9 @@
         10,
         8
       ],
-      "hints": 8,
+      "glosses": 464,
       "verses": 480,
-      "sha256": "9e1143cf6f475096b9cb53e6fcf6780c3c4c310f1949838a00c3dde6f600e902",
+      "sha256": "0eea19e6a842c196f8bb6efedad53c0f5d6cc8b54131d730d10e0c1fc3b64f1d",
       "version": "ZHUANGZI",
       "chapterNames": [
         "逍遥游",
@@ -551,9 +551,9 @@
         14,
         13
       ],
-      "hints": 10,
+      "glosses": 422,
       "verses": 504,
-      "sha256": "4b0fc6d32384a9143bb6fd8812d2d2f804bd4ecd6797eaebb2ca740b380b7857",
+      "sha256": "e792b44310657c9548d7d0ce2ceab3b66abf9d5557fda21f120876827b3e36ec",
       "version": "LOTUS_SUTRA",
       "chapterNames": [
         "序品",
@@ -587,5 +587,5 @@
       ]
     }
   ],
-  "hintNotice": "本项目编写的现代汉语检索提示，辅助查找，不是完整翻译或权威注疏。编号为所附版本的篇章与段落序号。"
+  "glossNotice": "本项目编写的现代汉语检索释义，辅助查找，不是完整翻译或权威注疏。编号为所附版本的篇章与段落序号。"
 }

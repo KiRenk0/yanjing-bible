@@ -20,6 +20,15 @@ class StartupActivity : Activity() {
         super.attachBaseContext(org.yanjing.app.i18n.I18n.wrap(base))
     }
     private lateinit var recovery: StartupRecovery
+
+    companion object {
+        const val ACTION_LOOKUP = "org.yanjing.app.LOOKUP"
+        const val ACTION_OPEN = "org.yanjing.app.OPEN"
+        const val EXTRA_QUERY = "query"
+        const val EXTRA_VERSION = "version"
+        const val EXTRA_KEY = "key"
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         recovery = StartupRecovery(this)
@@ -27,7 +36,10 @@ class StartupActivity : Activity() {
     }
     private fun openReader() {
         recovery.begin()
-        startActivity(Intent(this, MainActivity::class.java)
+        startActivity(Intent(this, MainActivity::class.java).setAction(intent.action)
+            .putExtra(EXTRA_QUERY, intent.getStringExtra(EXTRA_QUERY))
+            .putExtra(EXTRA_VERSION, intent.getStringExtra(EXTRA_VERSION))
+            .putExtra(EXTRA_KEY, intent.getStringExtra(EXTRA_KEY))
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
         finish()
     }

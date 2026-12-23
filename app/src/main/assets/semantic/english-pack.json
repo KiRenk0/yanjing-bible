@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "version": 1,
+  "bytes": 51724058,
+  "sha256": "f54405c24cbd7e6e51fec4b46c3eee160a289eb6ce2e412b1b36aa03363dc432",
+  "url": "https://github.com/KiRenk0/yanjing-bible/releases/download/english-semantic-1/yanjing-english-semantic-1.bin",
+  "model": "BAAI/bge-small-en-v1.5",
+  "onnxRepository": "Xenova/bge-small-en-v1.5",
+  "revision": "ea104dacec62c0de699686887e3f920caeb4f3e3",
+  "license": "MIT",
+  "dimensions": 384,
+  "maxTokens": 256,
+  "queryPrefix": "Represent this sentence for searching relevant passages: ",
+  "corpus": "kjv",
+  "corpusSha256": "624f4341c708f4920c63f5ae81bdc3ea50dc117ad36d89b2e10cbe2ca61802b3",
+  "passages": 44587,
+  "files": [
+    {
+      "name": "model.onnx",
+      "offset": 0,
+      "bytes": 34014426,
+      "sha256": "6c9c6101a956d62dfb5e7190c538226c0c5bb9cb27b651234b6df063ee7dbfe4"
+    },
+    {
+      "name": "vocab.txt",
+      "offset": 34014426,
+      "bytes": 231508,
+      "sha256": "07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3"
+    },
+    {
+      "name": "kjv.i8",
+      "offset": 34245934,
+      "bytes": 17478124,
+      "sha256": "63dd00253791bdf77e7c748eca03aacbc922d6d0814b2c86d376c446b3b554e5"
+    }
+  ]
+}

@@ -14,16 +14,16 @@
   "onnxRuntime": "1.25.1",
   "sourceVersion": "mengzi",
   "verses": 690,
-  "passages": 3173,
-  "corpusSha256": "b446bf5a3e3530926da5aab4f5a4c32c11041194b2abc0f325ef7f93e658920a",
+  "passages": 4695,
+  "corpusSha256": "1f4691fcd777dce0288c194cbd2f8fef381417ec0256c62c3fb253ecb5006315",
   "files": {
     "bge-small-zh-int8.onnx": {
       "bytes": 24010842,
       "sha256": "15b717c382bcb518ba457b93ea6850ede7f4f1cd8937454aa06972366cd19bcc"
     },
     "mengzi.i8": {
-      "bytes": 1649980,
-      "sha256": "91bdf1451afb6f92cf0687caf08aa1f009c823a597c2f816ed1e1e4da6de192e"
+      "bytes": 2441420,
+      "sha256": "1a0eca426779c5f250751ffb47f3794b065c3a2622d254579bf1d9d607e35914"
     },
     "vocab.txt": {
       "bytes": 109540,

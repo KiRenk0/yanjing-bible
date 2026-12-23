@@ -3,25 +3,38 @@ import Accelerate
 import CryptoKit
 import OnnxRuntimeBindings
 
-/// Uses the same pinned BGE model, WordPiece vocabulary and quantized corpus indexes as Android.
+/// Uses the same pinned BGE models, WordPiece vocabularies and quantized corpus indexes as Android.
 final class SemanticSearch {
+    private let dimensions: Int
+    private let prefix: String
+    private let uncased: Bool
     private let env: ORTEnv
     private let session: ORTSession
     private let tokenizer: WordPieceTokenizer
-    private let root: URL
-    init(root: URL) throws {
-        self.root = root
-        let model = root.appendingPathComponent("semantic/bge-small-zh-int8.onnx")
+    convenience init(root: URL) throws {
+        try self.init(model: root.appendingPathComponent("semantic/bge-small-zh-int8.onnx"), vocabulary: root.appendingPathComponent("semantic/vocab.txt"),
+                      sha256: "15b717c382bcb518ba457b93ea6850ede7f4f1cd8937454aa06972366cd19bcc", dimensions: 512,
+                      prefix: "为这个句子生成表示以用于检索相关文章：", uncased: false)
+    }
+    convenience init(english pack: EnglishManifest) throws {
+        guard let part = pack.files.first(where: { $0.name == "model.onnx" }) else { throw LibraryError.invalidData("english model") }
+        try self.init(model: pack.file("model.onnx"), vocabulary: pack.file("vocab.txt"), sha256: part.sha256,
+                      dimensions: pack.dimensions, prefix: pack.queryPrefix, uncased: true)
+    }
+    private init(model: URL, vocabulary: URL, sha256: String, dimensions: Int, prefix: String, uncased: Bool) throws {
+        self.dimensions = dimensions
+        self.prefix = prefix
+        self.uncased = uncased
         let bytes = try Data(contentsOf: model, options: .mappedIfSafe)
-        guard SHA256.hash(data: bytes).map({ String(format: "%02x", $0) }).joined() == "15b717c382bcb518ba457b93ea6850ede7f4f1cd8937454aa06972366cd19bcc" else { throw LibraryError.invalidData("model") }
+        guard SHA256.hash(data: bytes).map({ String(format: "%02x", $0) }).joined() == sha256 else { throw LibraryError.invalidData("model") }
         env = try ORTEnv(loggingLevel: .error)
         let options = try ORTSessionOptions()
         try options.setIntraOpNumThreads(2)
         session = try ORTSession(env: env, modelPath: model.path, sessionOptions: options)
-        tokenizer = try WordPieceTokenizer(vocabulary: String(contentsOf: root.appendingPathComponent("semantic/vocab.txt"), encoding: .utf8).components(separatedBy: "\n"))
+        tokenizer = try WordPieceTokenizer(vocabulary: String(contentsOf: vocabulary, encoding: .utf8).components(separatedBy: "\n"), uncased: uncased)
     }
     func embedding(_ text: String) throws -> [Float] {
-        let ids = tokenizer.encode("为这个句子生成表示以用于检索相关文章：" + TextTools.simplified(text))
+        let ids = tokenizer.encode(prefix + (uncased ? text.trimmingCharacters(in: .whitespacesAndNewlines) : TextTools.simplified(text)))
         func tensor(_ values: [Int64]) throws -> ORTValue {
             let bytes = values.withUnsafeBytes { NSMutableData(bytes: $0.baseAddress!, length: $0.count) }
             return try ORTValue(tensorData: bytes, elementType: .int64, shape: [1, NSNumber(value: ids.count)])
@@ -31,19 +44,12 @@ final class SemanticSearch {
         let output = try session.run(withInputs: ["input_ids": tensor(ids), "attention_mask": tensor(Array(repeating: 1, count: ids.count)), "token_type_ids": tensor(Array(repeating: 0, count: ids.count))], outputNames: Set([outputName]), runOptions: nil)
         guard let value = output[outputName] else { throw LibraryError.invalidData("embedding") }
         let raw = try value.tensorData() as Data
-        guard raw.count >= 512 * MemoryLayout<Float>.size else { throw LibraryError.invalidData("embedding size") }
-        var vector = raw.prefix(512 * 4).withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
+        guard raw.count >= dimensions * MemoryLayout<Float>.size else { throw LibraryError.invalidData("embedding size") }
+        var vector = raw.prefix(dimensions * 4).withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
         let norm = sqrt(vector.reduce(Float(0)) { $0 + $1 * $1 })
         guard norm.isFinite, norm > 0, vector.allSatisfy(\.isFinite) else { throw LibraryError.invalidData("embedding norm") }
         for i in vector.indices { vector[i] /= norm }
         return vector
-    }
-    func nearest(_ text: String, index: String) throws -> [(VerseKey, Double)] {
-        try Task.checkCancellation()
-        let query = try embedding(text)
-        let ranked = try SemanticIndex.nearest(root: root, index: index, vectors: [query], limit: 80)
-        let threshold = max(SemanticIndex.minimum, (ranked.first?.1 ?? 1) - SemanticIndex.scoreGap)
-        return ranked.filter { $0.1 >= threshold }
     }
 }
 
@@ -55,7 +61,7 @@ enum SemanticIndex {
     // the maximum cosine across every source and candidate block for a verse.
     static func vectors(root: URL, index: String, keys: Set<VerseKey>) throws -> [[Float]] {
         var result: [[Float]] = []
-        try scan(root: root, index: index) { key, inverse, bytes in
+        try scan(file: root.appendingPathComponent("semantic/\(index).i8"), dimensions: 512) { key, inverse, bytes in
             guard keys.contains(key) else { return }
             var floats = [Float](repeating: 0, count: 512)
             vDSP_vflt8(bytes, 1, &floats, 1, 512)
@@ -65,39 +71,50 @@ enum SemanticIndex {
     }
 
     static func nearest(root: URL, index: String, vectors: [[Float]], excluded: Set<VerseKey> = [],
-                        limit: Int = 5, accepts: (VerseKey) -> Bool = { _ in true }) throws -> [(VerseKey, Double)] {
-        guard !vectors.isEmpty, vectors.allSatisfy({ $0.count == 512 && $0.allSatisfy(\.isFinite) }) else {
+                        limit: Int = 5, minimum: Double = SemanticIndex.minimum, include: Set<VerseKey> = [], accepts: (VerseKey) -> Bool = { _ in true }) throws -> [(VerseKey, Double)] {
+        try nearest(file: root.appendingPathComponent("semantic/\(index).i8"), dimensions: 512, vectors: vectors, excluded: excluded,
+                    limit: limit, minimum: minimum, include: include, accepts: accepts)
+    }
+
+    static func nearest(file: URL, dimensions: Int, vectors: [[Float]], excluded: Set<VerseKey> = [], limit: Int, minimum: Double,
+                        include: Set<VerseKey> = [], accepts: (VerseKey) -> Bool) throws -> [(VerseKey, Double)] {
+        guard !vectors.isEmpty, vectors.allSatisfy({ $0.count == dimensions && $0.allSatisfy(\.isFinite) }) else {
             throw LibraryError.invalidData("query vector")
         }
         var best: [VerseKey: Double] = [:]
-        var floats = [Float](repeating: 0, count: 512)
-        try scan(root: root, index: index) { key, inverse, bytes in
+        var recalled: [VerseKey: Double] = [:]
+        var floats = [Float](repeating: 0, count: dimensions)
+        try scan(file: file, dimensions: dimensions) { key, inverse, bytes in
             guard !excluded.contains(key), accepts(key) else { return }
-            vDSP_vflt8(bytes, 1, &floats, 1, 512)
+            vDSP_vflt8(bytes, 1, &floats, 1, vDSP_Length(dimensions))
             for query in vectors {
                 var dot: Float = 0
-                vDSP_dotpr(floats, 1, query, 1, &dot, 512)
+                vDSP_dotpr(floats, 1, query, 1, &dot, vDSP_Length(dimensions))
                 let score = Double(min(1, max(-1, dot * inverse)))
                 if score >= minimum && score > best[key, default: -.infinity] { best[key] = score }
+                if include.contains(key) && score > recalled[key, default: -.infinity] { recalled[key] = score }
             }
         }
-        return best.sorted { left, right in
+        let nearest = best.sorted { left, right in
             if left.value != right.value { return left.value > right.value }
             return (left.key.book, left.key.chapter, left.key.verse) < (right.key.book, right.key.chapter, right.key.verse)
         }.prefix(limit).map { ($0.key, $0.value) }
+        let found = Set(nearest.map { $0.0 })
+        return nearest + recalled.filter { !found.contains($0.key) }.map { ($0.key, $0.value) }
     }
 
-    private static func scan(root: URL, index: String, visit: (VerseKey, Float, UnsafePointer<Int8>) -> Void) throws {
-        let data = try Data(contentsOf: root.appendingPathComponent("semantic/\(index).i8"), options: .alwaysMapped)
+    private static func scan(file: URL, dimensions expected: Int, visit: (VerseKey, Float, UnsafePointer<Int8>) -> Void) throws {
+        let data = try Data(contentsOf: file, options: .alwaysMapped)
         guard data.count >= 20, String(data: data.prefix(8), encoding: .ascii) == "YJSEM001" else { throw LibraryError.invalidData("index header") }
         try data.withUnsafeBytes { buffer in
             let count = Int(UInt32(littleEndian: buffer.loadUnaligned(fromByteOffset: 8, as: UInt32.self)))
             let dimensions = UInt32(littleEndian: buffer.loadUnaligned(fromByteOffset: 12, as: UInt32.self))
             let tokens = UInt32(littleEndian: buffer.loadUnaligned(fromByteOffset: 16, as: UInt32.self))
-            guard count > 0, count <= 60000, dimensions == 512, tokens == 256, data.count == 20 + count * 520 else { throw LibraryError.invalidData("index dimensions") }
+            let stride = expected + 8
+            guard count > 0, count <= 60000, dimensions == UInt32(expected), tokens == 256, data.count == 20 + count * stride else { throw LibraryError.invalidData("index dimensions") }
             for row in 0..<count {
                 if row % 128 == 0 { try Task.checkCancellation() }
-                let offset = 20 + row * 520
+                let offset = 20 + row * stride
                 let encoded = Int(UInt32(littleEndian: buffer.loadUnaligned(fromByteOffset: offset, as: UInt32.self)))
                 let inverse = Float(bitPattern: UInt32(littleEndian: buffer.loadUnaligned(fromByteOffset: offset + 4, as: UInt32.self)))
                 guard inverse.isFinite, inverse > 0 else { throw LibraryError.invalidData("index norm") }
@@ -112,7 +129,10 @@ enum SemanticIndex {
 
 struct WordPieceTokenizer {
     private let vocab: [String: Int64]
-    init(vocabulary: [String]) throws {
+    private let uncased: Bool
+    /// The Chinese model is case-sensitive and keeps accents; the English one is uncased.
+    init(vocabulary: [String], uncased: Bool = false) throws {
+        self.uncased = uncased
         var result: [String: Int64] = [:]
         for (index, token) in vocabulary.enumerated() where !token.isEmpty { result[token] = Int64(index) }
         guard ["[UNK]", "[CLS]", "[SEP]"].allSatisfy({ result[$0] != nil }) else { throw LibraryError.invalidData("vocabulary") }
@@ -128,7 +148,9 @@ struct WordPieceTokenizer {
         let special = try! NSRegularExpression(pattern: "\\[PAD\\]|\\[UNK\\]|\\[CLS\\]|\\[SEP\\]|\\[MASK\\]")
         let matches = special.matches(in: text, range: NSRange(text.startIndex..., in: text))
         var from = text.startIndex
-        func append(_ part: Substring) {
+        func append(_ raw: Substring) {
+            let part = uncased ? String(String.UnicodeScalarView(raw.decomposedStringWithCanonicalMapping.unicodeScalars
+                .filter { $0.properties.generalCategory != .nonspacingMark })).lowercased() : String(raw)
             for scalar in part.unicodeScalars {
                 guard output.count < 255 else { break }
                 let cp = scalar.value

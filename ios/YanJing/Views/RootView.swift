@@ -58,15 +58,19 @@ struct PassageText: View {
     @EnvironmentObject private var model: AppModel
     let verse: Verse
     let version: TextVersion
+    /// The reader turns this off so a long press can open its verse menu.
+    var selectable = true
     @ScaledMetric(relativeTo: .body) private var scale = 1.0
     var body: some View {
+        if selectable { passage.textSelection(.enabled) } else { passage }
+    }
+    private var passage: some View {
         Text(verse.text)
             .font(.system(size: model.fontSize * scale, design: .serif))
             .lineSpacing(version.isRTL ? 12 : 8)
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             .environment(\.layoutDirection, version.isRTL ? .rightToLeft : .leftToRight)
-            .textSelection(.enabled)
     }
 }
 
@@ -76,6 +80,7 @@ struct PassageRow: View {
     let version: TextVersion
     var modes: Set<SearchMode> = []
     var onOpen: (() -> Void)?
+    @State private var image: SharePassage?
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
@@ -102,7 +107,9 @@ struct PassageRow: View {
             Button(model.text("copy"), systemImage: "doc.on.doc") { UIPasteboard.general.string = model.exported(verse, version) }
             Button(model.text(model.isSaved(verse, version) ? "save.remove" : "save.add"), systemImage: "bookmark") { model.toggleSave(verse, version) }
             ShareLink(item: model.exported(verse, version)) { Label(model.text("share"), systemImage: "square.and.arrow.up") }
+            Button(model.text("share.image"), systemImage: "photo") { image = model.sharePassage([verse], version) }
         }
+        .sheet(item: $image) { ShareImageSheet(passage: $0) }
     }
     private func open() {
         if let onOpen { onOpen() }

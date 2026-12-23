@@ -14,8 +14,8 @@
   "onnxRuntime": "1.25.1",
   "sourceVersion": "zhuangzi",
   "verses": 480,
-  "passages": 4815,
-  "corpusSha256": "9e1143cf6f475096b9cb53e6fcf6780c3c4c310f1949838a00c3dde6f600e902",
+  "passages": 6261,
+  "corpusSha256": "0eea19e6a842c196f8bb6efedad53c0f5d6cc8b54131d730d10e0c1fc3b64f1d",
   "files": {
     "bge-small-zh-int8.onnx": {
       "bytes": 24010842,
@@ -26,8 +26,8 @@
       "sha256": "45bbac6b341c319adc98a532532882e91a9cefc0329aa57bac9ae761c27b291c"
     },
     "zhuangzi.i8": {
-      "bytes": 2503820,
-      "sha256": "3d588cb885450e77268ee48c4f4644c3be38b95dc9e9ea0a1e17fc8c708e3e87"
+      "bytes": 3255740,
+      "sha256": "c2584b4f30b32586bcbda963b47556a0615df5765e13e7fa4928991642642a76"
     }
   }
 }

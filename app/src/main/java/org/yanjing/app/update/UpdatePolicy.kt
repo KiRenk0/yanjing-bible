@@ -24,6 +24,18 @@ object UpdatePolicy {
     const val MANIFEST_URL = "$REPOSITORY_URL/releases/latest/download/update.json"
     private val apkPath = Regex("^/$REPOSITORY/releases/download/v[0-9]+\\.[0-9]+\\.[0-9]+/yanjing-[0-9]+\\.[0-9]+\\.[0-9]+(?:-arm64-v8a)?\\.apk$")
 
+    private val packPath = Regex("^/$REPOSITORY/releases/download/english-semantic-([0-9]+)/yanjing-english-semantic-\\1\\.bin$")
+
+    /** The optional English search pack, from the same repository and mirrors as updates. */
+    fun packUrls(canonical: String, route: DownloadRoute): List<String> {
+        require(plainGitHub(canonical) && packPath.matches(URI(canonical).rawPath))
+        return routed(canonical, route)
+    }
+    private fun plainGitHub(url: String) = runCatching {
+        val uri = URI(url)
+        uri.scheme == "https" && uri.host == "github.com" && uri.port == -1 && uri.userInfo == null && uri.query == null && uri.fragment == null
+    }.getOrDefault(false)
+
     fun validate(release: ReleaseInfo): ReleaseInfo {
         val url = URI(release.apkUrl)
         require(url.scheme == "https" && url.host == "github.com" && url.port == -1 && url.userInfo == null && url.query == null && url.fragment == null)
@@ -36,10 +48,10 @@ object UpdatePolicy {
     }
 
     fun urls(canonical: String, route: DownloadRoute): List<String> {
-        require(canonical == MANIFEST_URL || runCatching {
-            val uri = URI(canonical)
-            uri.scheme == "https" && uri.host == "github.com" && uri.port == -1 && uri.userInfo == null && uri.query == null && uri.fragment == null && apkPath.matches(uri.rawPath)
-        }.getOrDefault(false))
+        require(canonical == MANIFEST_URL || (plainGitHub(canonical) && apkPath.matches(URI(canonical).rawPath)))
+        return routed(canonical, route)
+    }
+    private fun routed(canonical: String, route: DownloadRoute): List<String> {
         val mirrors = listOf("https://gh-proxy.com/$canonical", "https://ghfast.top/$canonical")
         return when (route) {
             DownloadRoute.AUTO -> listOf(canonical) + mirrors

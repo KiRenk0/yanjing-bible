@@ -45,9 +45,12 @@ class UpdateTransport(private val connectionFactory: (String) -> HttpURLConnecti
             return output.toByteArray().toString(Charsets.UTF_8)
         } finally { connection.disconnect() }
     }
-    suspend fun download(url: String, release: ReleaseInfo, part: File, progress: (Int) -> Unit) {
-        if (part.length() > release.size) part.delete()
-        if (part.length() == release.size) return
+    suspend fun download(url: String, release: ReleaseInfo, part: File, progress: (Int) -> Unit) = download(url, release.size, part, progress)
+
+    /** Resumes a partial file. The caller must verify the checksum before using the result. */
+    suspend fun download(url: String, size: Long, part: File, progress: (Int) -> Unit) {
+        if (part.length() > size) part.delete()
+        if (part.length() == size) return
         var offset = part.length()
         val connection = open(url, offset)
         try {
@@ -56,19 +59,19 @@ class UpdateTransport(private val connectionFactory: (String) -> HttpURLConnecti
                 206 -> if (!connection.getHeaderField("Content-Range").orEmpty().startsWith("bytes $offset-")) throw IOException(tr(R.string.ui_a9be422d14))
                 else -> throw IOException("HTTP ${connection.responseCode}")
             }
-            if (connection.contentLengthLong > release.size - offset) throw IOException(tr(R.string.ui_409bebbcf0))
+            if (connection.contentLengthLong > size - offset) throw IOException(tr(R.string.ui_409bebbcf0))
             var received = offset; var lastProgress = 0L
             connection.inputStream.use { input -> FileOutputStream(part, offset > 0).use { output ->
                 val buffer = ByteArray(65536)
                 while (true) { currentCoroutineContext().ensureActive(); val count = input.read(buffer); if (count < 0) break
                     received += count
-                    if (received > release.size) throw IOException(tr(R.string.ui_461c153672))
+                    if (received > size) throw IOException(tr(R.string.ui_461c153672))
                     output.write(buffer, 0, count)
-                    if (System.currentTimeMillis() - lastProgress > 750) { progress((received * 100 / release.size).toInt()); lastProgress = System.currentTimeMillis() }
+                    if (System.currentTimeMillis() - lastProgress > 750) { progress((received * 100 / size).toInt()); lastProgress = System.currentTimeMillis() }
                 }
                 output.fd.sync()
             } }
-            if (received != release.size) throw IOException(tr(R.string.ui_7d5d0aacb3))
+            if (received != size) throw IOException(tr(R.string.ui_7d5d0aacb3))
         } finally { connection.disconnect() }
     }
 }

@@ -25,7 +25,7 @@ function copy(name) {
   fs.mkdirSync(path.dirname(target),{recursive:true});fs.writeFileSync(target,bytes);
   copied.push({path:name,bytes:bytes.length,sha256:sha(bytes)});
 }
-for(const directory of ['bibles','semantic','latin','quran','analects','classics','devotions'])copyTree(directory);
+for(const directory of ['bibles','semantic','latin','quran','analects','classics','devotions','reading'])copyTree(directory);
 copy('t2s.tsv');copy('data-manifest.json');
 const licenses = fs.readdirSync(assets).filter(name=>/LICENSE|NOTICE|TERMS|Apache-2\.0|GPL-2\.0/.test(name)).sort();
 fs.writeFileSync(path.join(output,'Licenses.txt'),licenses.map(name=>`=== ${name} ===\n${fs.readFileSync(path.join(assets,name),'utf8')}`).join('\n\n'));
@@ -60,6 +60,36 @@ for(const match of classicSource.matchAll(/ExpressionGroup\(listOf\(([^\n]*?)\),
   if(work)expressions.push({version:work.id,phrases,keys});
 }
 fs.writeFileSync(path.join(output,'expressions.json'),JSON.stringify(expressions));
+// The home-screen widget is a separate bundle, so it carries just the daily passages in the app's own order.
+{
+ const texts=new Map();
+ const verse=(id,key)=>{
+  if(!texts.has(id))texts.set(id,new Map(fs.readFileSync(path.join(assets,'bibles',id+'.tsv'),'utf8').split('\n').filter(line=>line&&!line.startsWith('#')).map(line=>line.split('\t')).map(f=>[f.slice(0,3).join(':'),f[3]])));
+  const value=texts.get(id).get(key);if(!value)throw Error('Missing daily passage '+id+' '+key);return value;
+ };
+ const labels=JSON.parse(read('localization/ios.json')),daily=json('reading/daily.json'),languages=['en','zh-Hans','zh-Hant'];
+ const label=(key,i)=>labels[key][i]??traditional(labels[key][1]);
+ const works=new Map(json('classics/manifest.json').works.map(work=>[work.book,work.id]));
+ const localized=make=>Object.fromEntries(languages.map((language,i)=>[language,make(language,i)]));
+ const version=(book,language)=>book===67?'quran_zh':book===68?'analects':works.get(book)??{en:'kjv','zh-Hans':'cuvs','zh-Hant':'cuvt'}[language];
+ const title=(book,i)=>{const info=books.find(b=>b.id===book);return [info.en,info.zh,info.traditional][i];};
+ const passages=[],order={all:[]},positions=[];
+ Object.entries(daily).forEach(([group,keys],rank)=>{
+  order[group]=keys.map((key,index)=>{
+   const [book,chapter,number]=key.split(':').map(Number);
+   passages.push({key,version:localized(language=>version(book,language)),text:localized(language=>verse(version(book,language),key)),
+    reference:localized((language,i)=>`${title(book,i)} ${chapter}:${number}`),edition:localized((language,i)=>label('version.'+version(book,language),i))});
+   positions.push([Math.floor((2*index+1)*1000000/(2*keys.length)),rank,passages.length-1]);
+   return passages.length-1;
+  });
+ });
+ order.all=positions.sort((a,b)=>a[0]-b[0]||a[1]-b[1]).map(p=>p[2]);
+ // The Android tests write this fixture; a different order here would show another passage than the app.
+ const fixture=JSON.parse(read('ios/YanJingTests/daily-fixture.json')),count=order.all.length;
+ if(fixture.all.length!==count||fixture.all.some((key,i)=>passages[order.all[(fixture.start+i)%count]].key!==key))throw Error('Daily order differs from the app');
+ const titles=Object.fromEntries(Object.keys(order).map(group=>[group,localized((language,i)=>label('daily.passage',i)+' · '+label(group==='all'?'all.texts':'group.'+group,i))]));
+ fs.writeFileSync(path.join(root,'ios/YanJingWidget/daily-widget.json'),JSON.stringify({titles,hint:localized((language,i)=>label('widget.description',i)),order,passages}));
+}
 fs.writeFileSync(path.join(output,'tokenizer-fixtures.json'),read('app/src/test/resources/tokenizer-fixtures.json'));
 fs.writeFileSync(path.join(output,'bundle-manifest.json'),JSON.stringify({schema:1,files:copied},null,2)+'\n');
 console.log(`iOS corpus ready: ${copied.length} byte-identical files, ${books.length} book entries, ${expressions.length} expression groups.`);

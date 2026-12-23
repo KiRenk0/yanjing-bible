@@ -34,7 +34,10 @@ internal class RemoteSemanticEncoder(context: Context) : SemanticEncoder {
             try { app.unbindService(connection) } catch (_: IllegalArgumentException) { }
         }
     }
-    override suspend fun encode(text: String): FloatArray {
+    override suspend fun encode(text: String) = call(512) { it.encode(text) }
+    override suspend fun encodeEnglish(text: String) = call(384) { it.encodeEnglish(text) }
+
+    private suspend fun call(dimensions: Int, block: (ISemanticEncoder) -> FloatArray): FloatArray {
         synchronized(lock) {
             check(!closed && !failed) { "句意搜索暂时不可用，请重启应用后重试" }
             if (!bound) {
@@ -48,8 +51,8 @@ internal class RemoteSemanticEncoder(context: Context) : SemanticEncoder {
         return withContext(Dispatchers.IO) {
             check(!failed) { "句意搜索进程已停止" }
             try {
-                remote.encode(text).also { vector ->
-                    check(vector.size == 512 && vector.all { it.isFinite() }) { "句意搜索组件返回无效结果" }
+                block(remote).also { vector ->
+                    check(vector.size == dimensions && vector.all { it.isFinite() }) { "句意搜索组件返回无效结果" }
                 }
             } catch (failure: RemoteException) {
                 fail(); throw IllegalStateException("句意搜索进程已停止",failure)

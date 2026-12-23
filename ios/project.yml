@@ -38,13 +38,29 @@ targets:
     dependencies:
       - package: onnxruntime
         product: onnxruntime
+      - target: YanJingWidget
+  YanJingWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: YanJingWidget
+        excludes: [Info.plist]
+    settings:
+      base:
+        INFOPLIST_FILE: YanJingWidget/Info.plist
+        PRODUCT_BUNDLE_IDENTIFIER: org.yanjing.app.widget
+        SKIP_INSTALL: YES
   YanJingTests:
     type: bundle.unit-test
     platform: iOS
     sources:
       - path: YanJingTests
-        excludes: [backup-v1-android.json]
+        excludes: [backup-v1-android.json, semantic-evidence-fixture.json, daily-fixture.json]
       - path: YanJingTests/backup-v1-android.json
+        buildPhase: resources
+      - path: YanJingTests/semantic-evidence-fixture.json
+        buildPhase: resources
+      - path: YanJingTests/daily-fixture.json
         buildPhase: resources
     settings:
       base:

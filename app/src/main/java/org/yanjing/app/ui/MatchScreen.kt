@@ -25,9 +25,10 @@ import org.yanjing.app.*
 import org.yanjing.app.R
 import org.yanjing.app.core.*
 import kotlinx.coroutines.launch
+import org.yanjing.app.data.EnglishPack
 
 @Composable
-fun MatchScreen(state: AppState, model: AppViewModel, save: (Verse, BibleVersion) -> Unit, copy: (Verse, BibleVersion) -> Unit) {
+fun MatchScreen(state: AppState, model: AppViewModel, save: (Verse, BibleVersion) -> Unit, copy: (Verse, BibleVersion) -> Unit, onTheme: (String) -> Unit = {}) {
     val searchBarState = rememberContainedSearchBarState()
     val textFieldState = rememberTextFieldState(state.query)
     val scope = rememberCoroutineScope()
@@ -127,7 +128,7 @@ fun MatchScreen(state: AppState, model: AppViewModel, save: (Verse, BibleVersion
             when {
                 state.loading -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) { CircularProgressIndicator(); Text(tr(R.string.ui_2e12854ada)) } }
                 state.error != null -> EmptyState(R.drawable.sym_info, tr(R.string.ui_40493fd844), state.error, action = { Button(onClick = { model.loadVersion(state.version) }) { Text(tr(R.string.ui_b8784c8dd5)) } })
-                state.query.isBlank() -> WelcomeContent(state, pick)
+                state.query.isBlank() -> WelcomeContent(state, model, save, onTheme, pick)
                 state.searching -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         CircularProgressIndicator()
@@ -151,6 +152,8 @@ fun MatchScreen(state: AppState, model: AppViewModel, save: (Verse, BibleVersion
                                     SearchMode.EXPRESSION in state.modes -> tr(R.string.ui_687a797e36)
                                     else -> tr(R.string.ui_5bedbb2bbb)
                                 }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (SearchMode.SEMANTIC in state.modes && (state.allTexts || (state.version.scripture == Scripture.BIBLE && state.version != BibleVersion.VULGATE)) && EnglishPack.accepts(state.query) && !model.englishPack.state.collectAsState().value.installed)
+                                    Text(tr(R.string.english_suggestion), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("english.suggestion"))
                                 state.response.message?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
                                 if (!state.allTexts) CorpusSource(state.version)
                             }
@@ -202,7 +205,7 @@ private fun SearchModesDialog(selected: Set<SearchMode>, dismiss: () -> Unit, ap
 }
 
 @Composable
-private fun ColumnScope.WelcomeContent(state: AppState, pick: (String) -> Unit) {
+private fun ColumnScope.WelcomeContent(state: AppState, model: AppViewModel, save: (Verse, BibleVersion) -> Unit, onTheme: (String) -> Unit, pick: (String) -> Unit) {
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
         item {
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
@@ -222,6 +225,8 @@ private fun ColumnScope.WelcomeContent(state: AppState, pick: (String) -> Unit) 
                 }
             }
         }
+        item { DailyCard(state, model, save) }
+        item { ThemeChips(model, onTheme) }
         if (state.history.isNotEmpty()) item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

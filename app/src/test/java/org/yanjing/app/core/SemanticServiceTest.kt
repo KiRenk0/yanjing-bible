@@ -33,6 +33,7 @@ class SemanticServiceTest {
         val app=ApplicationProvider.getApplicationContext<Application>()
         val context=BindingContext(app,object : ISemanticEncoder.Stub() {
             override fun encode(text: String): FloatArray = throw DeadObjectException()
+            override fun encodeEnglish(text: String): FloatArray = throw DeadObjectException()
         })
         val remote=RemoteSemanticEncoder(context)
         val engine=BibleRepository(app).load(BibleVersion.CUVS)
@@ -51,6 +52,7 @@ class SemanticServiceTest {
         val app=ApplicationProvider.getApplicationContext<Application>()
         val context=BindingContext(app,object : ISemanticEncoder.Stub() {
             override fun encode(text: String) = FloatArray(512) { if (it==0) 1f else 0f }
+            override fun encodeEnglish(text: String): FloatArray = error("not installed")
         })
         val remote=RemoteSemanticEncoder(context)
         assertEquals(512,remote.encode("中文查询").size)
@@ -64,6 +66,7 @@ class SemanticServiceTest {
         val app=ApplicationProvider.getApplicationContext<Application>()
         val binder=object : ISemanticEncoder.Stub() {
             override fun encode(text: String) = FloatArray(512) { if (it==0) 1f else 0f }
+            override fun encodeEnglish(text: String): FloatArray = error("not installed")
         }
         val context=BindingContext(app,binder,connect=false)
         val remote=RemoteSemanticEncoder(context)

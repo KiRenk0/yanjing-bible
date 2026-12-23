@@ -88,7 +88,7 @@ def main():
     paths_file = re.search(r"resource 0x[0-9a-f]+ [^\n]*:xml/update_paths:[^\n]*\n[^\n]*\(string8\) \"([^\"]+)\"", resources_dump)
     assert paths_file, "Release must retain FileProvider path configuration"
     sharing_paths = subprocess.check_output([str(tools / "aapt.exe"), "dump", "xmltree", str(apk_path), paths_file[1]], text=True, encoding="utf-8")
-    assert 'cache-path' in sharing_paths and 'diagnostics/' in sharing_paths
+    assert 'cache-path' in sharing_paths and 'diagnostics/' in sharing_paths and 'share/' in sharing_paths
     mapping_path = DIST / f"yanjing-{info['versionName']}-mapping.txt.gz"
     mapping = gzip.decompress(mapping_path.read_bytes()).decode("utf-8")
     for name in ("ai.onnxruntime.OrtEnvironment","ai.onnxruntime.OrtSession","ai.onnxruntime.OnnxTensor",
@@ -156,6 +156,11 @@ def main():
         assert [tuple(map(int,row[:3])) for row in rows] == [(work['book'],i,j) for i,n in enumerate(work['verseCounts'],1) for j in range(1,n+1)]
         index = read_json(ASSETS / f"semantic/{work['id']}-manifest.json")
         assert index['verses'] == len(rows)
+        # Every paragraph has a reviewed gloss line, or "-" when there is nothing to search on its own.
+        glosses = dict(line.split('	') for line in (ROOT / f"data/classics/glosses/{work['id']}.txt").read_text(encoding='utf-8').splitlines() if line and not line.startswith('#'))
+        assert list(glosses) == [f"{row[1]}:{row[2]}" for row in rows]
+        assert [row[5] for row in rows] == ['' if value == '-' else value for value in glosses.values()]
+        assert work['glosses'] == sum(value != '-' for value in glosses.values())
         squash = lambda text: re.sub(r'\s+', '', text)
         raw_dir = ROOT / 'data/classics/sources'
         if work['id'] in ('daxue','zhongyong','mengzi'):
@@ -235,6 +240,12 @@ def main():
     assert any(s['name'].endswith('DevotionsFlowTest') and s['tests'] >= 2 for s in suites)
     assert any(s['name'].endswith('OfflineUpgradeTest') and s['tests'] >= 8 for s in suites)
     assert any(s['name'].endswith('SavedBackupMergeTest') and s['tests'] >= 2 for s in suites)
+    for name, count in (('ClassicsEvaluationTest', 1), ('AllTextsEvaluationTest', 1), ('SemanticEvidenceTest', 2),
+                        ('ReadingTest', 8), ('ReadingFlowTest', 3), ('EnglishPackTest', 5)):
+        assert any(s['name'].endswith('.' + name) and s['tests'] >= count for s in suites), name
+    english = read_json(ASSETS / 'semantic/english-pack.json')
+    pack = (DIST / english['url'].rsplit('/', 1)[1]).read_bytes()
+    assert len(pack) == english['bytes'] and sha(pack) == english['sha256'], 'Publish the exact pack the app expects'
     issues = ET.parse(ROOT / "app/build/reports/lint-results-debug.xml").getroot().findall("issue")
     assert not [i for i in issues if i.attrib["severity"] in ("Error", "Fatal")]
     warnings = [i.attrib["id"] for i in issues if i.attrib["severity"] == "Warning"]
@@ -272,6 +283,7 @@ def main():
                              "strategy":"R8/resource shrinking; compressed model, vectors and native libraries; all four ABIs retained; native libraries extracted at install"},
         "mappingSha256":sha(mapping_path.read_bytes()),"semanticEvaluation":evaluation,
         "classics":classic_summary,
+        "englishPack": {key: english[key] for key in ('version', 'bytes', 'sha256', 'url', 'passages')},
         "devotions": {'prayers': 12, 'mysteries': 20, 'catalogSha256': sha(devotions_bytes), 'sourceSha256': devotions_manifest['sourceSha256']},
         "latin":{'books':73,'verses':35809,'mappedVerses':latin_manifest['mappedVerses'],'mappingSha256':latin_manifest['mappingSha256'],
                  'numbering':'Native Vulgate book/chapter/verse keys; known shared references mapped with pinned CrossWire data; unmatched material is readable and searchable by original text'},

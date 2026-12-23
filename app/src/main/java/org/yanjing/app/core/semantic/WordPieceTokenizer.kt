@@ -1,7 +1,8 @@
 package org.yanjing.app.core.semantic
 
-/** BERT WordPiece matching the pinned tokenizer.json (case-sensitive, no accent stripping). */
-class WordPieceTokenizer(vocabulary: List<String>, private val maxTokens: Int = 256) {
+/** BERT WordPiece matching the pinned tokenizer.json files: the Chinese model is case-sensitive and keeps accents;
+ * the English one is uncased, so its text is lower-cased and stripped of accents first. */
+class WordPieceTokenizer(vocabulary: List<String>, private val maxTokens: Int = 256, private val uncased: Boolean = false) {
     private val vocab = vocabulary.withIndex().associate { it.value to it.index.toLong() }
     private val unknown = requireNotNull(vocab["[UNK]"])
     private val cls = requireNotNull(vocab["[CLS]"])
@@ -22,7 +23,9 @@ class WordPieceTokenizer(vocabulary: List<String>, private val maxTokens: Int = 
         result += sep
         return result.toLongArray()
     }
-    private fun tokenize(text: String, output: MutableList<Long>) {
+    private fun tokenize(raw: String, output: MutableList<Long>) {
+        val text = if (!uncased) raw else java.text.Normalizer.normalize(raw, java.text.Normalizer.Form.NFD)
+            .filter { Character.getType(it) != Character.NON_SPACING_MARK.toInt() }.lowercase(java.util.Locale.ROOT)
         val word = StringBuilder()
         fun flush() {
             if (word.isEmpty()) return

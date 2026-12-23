@@ -44,6 +44,14 @@ enum AppLanguage: String, CaseIterable, Identifiable {
     @Published var chapterCounts: [Int: Int] = [:]
     @Published var selection: SavedPassage?
     @Published var tab = "search"
+    @Published private(set) var highlights: [String: HighlightColor]
+    @Published private(set) var daily: (version: TextVersion, verse: Verse)?
+    @Published private(set) var dailyScope: DailyScope
+    @Published private(set) var planProgress: [String: Set<Int>] = [:]
+    let reading: ReadingCatalog?
+    let speech = SpeechReader()
+    let englishPack: EnglishPack
+    private var handledJump = -1
     let library: Library
     let root: URL
     private let defaults: UserDefaults
@@ -55,6 +63,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         self.defaults = defaults
         self.root = root ?? Bundle.main.resourceURL!.appendingPathComponent("Corpus")
         library = Library(root: self.root)
+        englishPack = EnglishPack(root: self.root)
         let initialLanguage = AppLanguage(rawValue: defaults.string(forKey: "language") ?? "system") ?? .system
         language = initialLanguage
         appearance = defaults.string(forKey: "appearance") ?? "system"
@@ -67,6 +76,12 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         history = defaults.stringArray(forKey: "history") ?? []
         saved = defaults.data(forKey: "saved").flatMap { try? JSONDecoder().decode([SavedPassage].self, from: $0) } ?? []
         readerBook = initialVersion.defaultBook; readerChapter = 1
+        highlights = (defaults.dictionary(forKey: "highlights") as? [String: String] ?? [:]).compactMapValues(HighlightColor.init(rawValue:))
+        dailyScope = DailyScope(rawValue: defaults.string(forKey: "dailyScope") ?? "all") ?? .all
+        reading = try? ReadingCatalog(root: self.root)
+        planProgress = Dictionary(uniqueKeysWithValues: (reading?.plans ?? []).map { plan in
+            (plan.id, Set((defaults.array(forKey: "plan.\(plan.id)") as? [Int] ?? []).filter { (1...plan.days.count).contains($0) }))
+        })
         do { books = try JSONDecoder().decode([BookInfo].self, from: Data(contentsOf: self.root.appendingPathComponent("books.json"))) }
         catch { errorKey = "error.library" }
     }
@@ -118,6 +133,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         let storedParallel = defaults.string(forKey: "parallel.\(version.group)")
         parallelVersion = TextVersion.all.first { $0.id == storedParallel && $0.group == version.group && $0 != version }
         readerHighlight = target
+        speech.stop()
         loading = true; searching = false; errorKey = nil; hits = []; groups = []; readerVerses = []; parallel = nil
         let snapshot = version
         work = Task {
@@ -166,7 +182,9 @@ enum AppLanguage: String, CaseIterable, Identifiable {
     func read(book: Int, chapter: Int, highlightVerse: Int? = nil) {
         guard let count = chapterCounts[book], (1...count).contains(chapter) else { return }
         work?.cancel(); parallelWork?.cancel()
+        speech.stop()
         readerBook = book; readerChapter = chapter
+        keepPosition(nil)
         readerHighlight = highlightVerse.map { VerseKey(book, chapter, $0) }
         parallel = nil
         defaults.set([book, chapter], forKey: "position.\(positionID(version))")
@@ -184,6 +202,101 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         }
     }
     func clearHighlight() { readerHighlight = nil }
+
+    private var order: ChapterOrder { ChapterOrder(chapterCounts) }
+    var previousChapter: ChapterRef? { order.previous(readerBook, readerChapter) }
+    var nextChapter: ChapterRef? { order.next(readerBook, readerChapter) }
+    func open(_ chapter: ChapterRef) { read(book: chapter.book, chapter: chapter.chapter) }
+
+    /// Where the reader should open: a requested verse once, otherwise the last visible verse of this chapter.
+    func readerStart() -> (verse: VerseKey, requested: Bool)? {
+        if let readerHighlight, handledJump != readerJump {
+            handledJump = readerJump
+            return (readerHighlight, true)
+        }
+        guard let stored = defaults.string(forKey: "verse.\(positionID(version))").flatMap(VerseKey.init(encoded:)),
+              stored.book == readerBook, stored.chapter == readerChapter else { return nil }
+        return (stored, false)
+    }
+    func keepPosition(_ verse: VerseKey?) { defaults.set(verse?.encoded, forKey: "verse.\(positionID(version))") }
+
+    private func markID(_ verse: Verse, _ version: TextVersion) -> String { "\(version.id)/\(verse.key.encoded)" }
+    func highlight(_ verse: Verse, _ version: TextVersion) -> HighlightColor? { highlights[markID(verse, version)] }
+    func setHighlight(_ verses: [Verse], _ version: TextVersion, _ color: HighlightColor?) {
+        for verse in verses { highlights[markID(verse, version)] = color }
+        persistHighlights()
+    }
+    private func persistHighlights() { defaults.set(highlights.mapValues(\.rawValue), forKey: "highlights") }
+
+    func refreshDaily() async {
+        guard let reading else { return }
+        let key = reading.dailyKey(ReadingCatalog.epochDay(), scope: dailyScope), version = versionFor(key)
+        guard let verse = try? await library.canonicalPassage(version, keys: [key]).first else { return }
+        daily = (version, verse)
+    }
+    func chooseDailyScope(_ scope: DailyScope) {
+        dailyScope = scope
+        defaults.set(scope.rawValue, forKey: "dailyScope")
+        Task { await refreshDaily() }
+    }
+    func markPlan(_ plan: ReadingPlan, day: Int, done: Bool) {
+        var days = planProgress[plan.id] ?? []
+        if done { days.insert(day) } else { days.remove(day) }
+        planProgress[plan.id] = days
+        defaults.set(days.sorted(), forKey: "plan.\(plan.id)")
+    }
+    func resetPlan(_ plan: ReadingPlan) {
+        planProgress[plan.id] = []
+        defaults.removeObject(forKey: "plan.\(plan.id)")
+    }
+
+    /// The reader's own translation for shared scriptures; the only text for a classic.
+    func versionFor(_ key: VerseKey) -> TextVersion {
+        if let classic = TextVersion.all.first(where: { $0.isClassical && $0.defaultBook == key.book }) { return classic }
+        return preferredVersion(key.book == 67 ? "quran" : "bible")
+    }
+    func passages(_ keys: [VerseKey]) async throws -> [SearchGroup] {
+        var order: [TextVersion] = [], grouped: [String: [VerseKey]] = [:]
+        for key in keys {
+            let version = versionFor(key)
+            if grouped[version.id] == nil { order.append(version) }
+            grouped[version.id, default: []].append(key)
+        }
+        var result: [SearchGroup] = []
+        for version in order {
+            let verses = try await library.canonicalPassage(version, keys: grouped[version.id] ?? [])
+            if !verses.isEmpty { result.append(SearchGroup(version: version, hits: verses.map { SearchHit(verse: $0, modes: [], score: 1) })) }
+        }
+        return result
+    }
+    func openCanonical(_ key: VerseKey) async {
+        let version = versionFor(key)
+        guard let verse = try? await library.canonicalPassage(version, keys: [key]).first else { return }
+        openInReader(SavedPassage(versionID: version.id, verse: verse, date: .now))
+    }
+
+    /// Text from another app or a shortcut: search every text for it.
+    func lookUp(_ text: String) {
+        let value = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard !value.isEmpty else { return }
+        selection = nil
+        tab = "search"
+        allTexts = true; hits = []; groups = []
+        query = String(value.prefix(200))
+        submit()
+    }
+    func open(_ url: URL) {
+        guard url.scheme == "yanjing", let parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return }
+        func value(_ name: String) -> String? { parts.queryItems?.first { $0.name == name }?.value }
+        if url.host() == "search", let text = value("q") { lookUp(text) }
+        else if url.host() == "open", let version = TextVersion.all.first(where: { $0.id == value("version") }),
+                let key = value("key").flatMap(VerseKey.init(encoded:)), version.acceptsBook(key.book) {
+            selection = nil
+            tab = "read"
+            if version == self.version && !loading { read(book: key.book, chapter: key.chapter, highlightVerse: key.verse) }
+            else { load(version, target: key) }
+        }
+    }
 
     func chooseParallel(_ peer: TextVersion?) {
         guard !version.isClassical, peer == nil || (peer?.group == version.group && peer != version) else { return }
@@ -245,11 +358,28 @@ enum AppLanguage: String, CaseIterable, Identifiable {
             return SavedPassage(versionID: item.versionID, verse: verse, date: item.date, note: item.note,
                                 tags: item.tags, savedAt: item.savedAt, updatedAt: item.updatedAt, noteUpdatedAt: item.noteUpdatedAt)
         }
-        return BackupPreview(items: valid, skipped: candidate.skipped + candidate.items.count - valid.count)
+        var marks: [String: HighlightColor] = [:]
+        for version in TextVersion.all {
+            let prefix = version.id + "/"
+            let keys = Set(candidate.highlights.keys.filter { $0.hasPrefix(prefix) }.compactMap { VerseKey(encoded: String($0.dropFirst(prefix.count))) })
+            for key in try await library.versesAt(version, keys: keys).keys { marks[prefix + key.encoded] = candidate.highlights[prefix + key.encoded] }
+        }
+        return BackupPreview(items: valid, skipped: candidate.skipped + candidate.items.count - valid.count, highlights: marks)
     }
     func mergeBackup(_ preview: BackupPreview) {
         saved = SavedBackup.merge(saved, preview)
         persistSaved()
+        // A colour already chosen on this device wins over the backup.
+        highlights = preview.highlights.merging(highlights) { _, current in current }
+        persistHighlights()
+    }
+    func installEnglish() { englishPack.install { [weak self] in self?.search() } }
+    func removeEnglish() {
+        Task {
+            await library.releaseEnglish()
+            englishPack.remove()
+            search()
+        }
     }
     func clearHistory() { history = []; defaults.removeObject(forKey: "history") }
     func openInReader(_ passage: SavedPassage) {
@@ -260,5 +390,18 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         else { load(target, target: key) }
     }
     func exported(_ verse: Verse, _ version: TextVersion) -> String { "\(verse.text)\n— \(reference(verse.key)) · \(versionTitle(version))\n\(version.credit)" }
+    /// Several verses of one chapter keep their numbers and share one reference and credit.
+    func rangeReference(_ verses: [Verse]) -> String {
+        guard let first = verses.first else { return "" }
+        return "\(bookName(first.key.book)) \(first.key.chapter):\(verseRanges(verses.map(\.key.verse)))"
+    }
+    func exported(_ verses: [Verse], _ version: TextVersion) -> String {
+        let sorted = verses.sorted { $0.key.verse < $1.key.verse }
+        if sorted.count == 1 { return exported(sorted[0], version) }
+        return sorted.map { "\($0.key.verse) \($0.text)" }.joined(separator: "\n") + "\n— \(rangeReference(sorted)) · \(versionTitle(version))\n\(version.credit)"
+    }
+    func sharePassage(_ verses: [Verse], _ version: TextVersion) -> SharePassage {
+        SharePassage(verses: verses, version: version, reference: rangeReference(verses), versionTitle: versionTitle(version))
+    }
     func legalText() -> String { (try? String(contentsOf: root.appendingPathComponent("Licenses.txt"), encoding: .utf8)) ?? text("error.library") }
 }

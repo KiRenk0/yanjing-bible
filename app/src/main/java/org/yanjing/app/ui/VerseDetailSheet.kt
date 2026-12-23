@@ -38,6 +38,7 @@ fun VerseDetailSheet(detail: DetailState, state: AppState, model: AppViewModel,
         }
     }
     val context = LocalContext.current
+    var image by remember { mutableStateOf<SharePassage?>(null) }
     ModalBottomSheet(onDismissRequest = model::closeDetail, sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(0.92f)) {
             Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -116,7 +117,8 @@ fun VerseDetailSheet(detail: DetailState, state: AppState, model: AppViewModel,
                                         Text(verse.searchGloss, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(end = 8.dp))
                                     }
                                     CorpusSource(version)
-                                    if (verse != null) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                    if (verse != null) FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                        TextButton(onClick = { image = SharePassage(listOf(verse), version) }, modifier = Modifier.testTag("detail.image.${version.id}")) { Symbol(R.drawable.sym_image); Spacer(Modifier.width(8.dp)); Text(tr(R.string.share_image)) }
                                         TextButton(onClick = { shareVerse(context, verse, version) }) { Symbol(R.drawable.sym_share); Spacer(Modifier.width(8.dp)); Text(tr(R.string.ui_7e564575eb)) }
                                         TextButton(onClick = { copy(verse, version) }) { Symbol(R.drawable.sym_content_copy); Spacer(Modifier.width(8.dp)); Text(tr(R.string.ui_63d90d9773)) }
                                     }
@@ -146,4 +148,5 @@ fun VerseDetailSheet(detail: DetailState, state: AppState, model: AppViewModel,
             }
         }
     }
+    image?.let { ShareImageDialog(it) { image = null } }
 }

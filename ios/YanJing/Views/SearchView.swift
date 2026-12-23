@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SearchView: View {
     @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var englishPack: EnglishPack
     @State private var filters = false
     var body: some View {
         List {
@@ -26,10 +27,16 @@ struct SearchView: View {
                 Section(model.text("search.try")) {
                     ForEach(examples, id: \.self) { example in Button { model.query = example; model.submit() } label: { HStack { Text(example); Spacer(); Image(systemName: "arrow.up.left").accessibilityHidden(true) } } }
                 }
+                DailyPassageSection()
+                ThemeSection()
                 Section { Text(model.text("search.limits")).font(.footnote).foregroundStyle(.secondary) }
             } else {
                 if model.searching || model.loading { Section { HStack { ProgressView(); Text(model.text(model.loading ? "loading" : "search.searching")) } } }
                 if let error = model.errorKey { Section { Text(model.text(error)); Button(model.text("retry")) { model.load() } } }
+                if model.modes.contains(.semantic), !englishPack.installed, englishPack.manifest != nil,
+                   model.allTexts || (model.version.group == "bible" && model.version.id != "vulgate"), EnglishManifest.accepts(model.query) {
+                    Section { Label(model.text("english.suggestion"), systemImage: "arrow.down.circle").font(.footnote) }
+                }
                 if model.semanticUnavailable { Section { Label(model.text(model.allTexts ? "search.offline.fallback" : "search.semanticUnavailable"), systemImage: "info.circle").font(.footnote) } }
                 if !model.searching, !model.loading, model.hits.isEmpty, model.errorKey == nil {
                     ContentUnavailableView(model.text("search.empty"), systemImage: "magnifyingglass", description: Text(model.text("search.emptyHint")))

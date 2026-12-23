@@ -4,40 +4,80 @@ package org.yanjing.app.ui
 
 import org.yanjing.app.i18n.tr
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.yanjing.app.*
 import org.yanjing.app.R
 import org.yanjing.app.core.*
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 
 @Composable
 fun ReaderScreen(state: AppState, model: AppViewModel) {
     var picker by remember { mutableStateOf(false) }
     var parallelPicker by remember { mutableStateOf(false) }
     val scroll = rememberLazyListState()
+    val context = LocalContext.current
+    val speech by model.speech.state.collectAsState()
+    var selection by remember(state.version, state.readerBook, state.readerChapter) { mutableStateOf(emptySet<VerseKey>()) }
+    var image by remember { mutableStateOf<SharePassage?>(null) }
+    BackHandler(selection.isNotEmpty()) { selection = emptySet() }
     LaunchedEffect(state.readerJump, state.loading, state.chapter) {
         if (!state.loading && state.chapter.isNotEmpty()) {
-            val target = state.chapter.indexOfFirst { it.key.verse == state.readerHighlight }
-            if (target >= 0) scroll.animateScrollToItem(target + 1) else scroll.scrollToItem(0)
+            val (verse, requested) = model.readerStart()
+            val target = state.chapter.indexOfFirst { it.key.verse == verse }
+            when {
+                target < 0 -> scroll.scrollToItem(0)
+                requested -> scroll.animateScrollToItem(target + 1)
+                else -> scroll.scrollToItem(target + 1)
+            }
+            // Item 0 is the chapter heading. Record the first visible verse once scrolling settles.
+            snapshotFlow { scroll.firstVisibleItemIndex }.collectLatest { index ->
+                delay(300)
+                model.readerPosition(state.chapter.getOrNull(index - 1)?.key?.verse)
+            }
         }
     }
+    LaunchedEffect(speech.current) {
+        val index = state.chapter.indexOfFirst { "${state.version.id}/${it.key.encoded}" == speech.current }
+        if (index >= 0 && scroll.layoutInfo.visibleItemsInfo.none { it.index == index + 1 }) scroll.animateScrollToItem(index + 1)
+    }
+    fun speakFrom(first: Int) = model.speech.speak(
+        state.chapter.drop(first).map { SpeechItem("${state.version.id}/${it.key.encoded}", it.text) }, SpeechController.locale(state.version))
+    fun open(chapter: ChapterRef) = model.read(chapter.book, chapter.chapter)
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { model.read(state.readerBook, state.readerChapter - 1) }, enabled = !state.loading && state.readerChapter > 1) { Symbol(R.drawable.sym_arrow_back, if (state.version.isClassical) tr(R.string.ui_5e50d51846) else tr(R.string.ui_393f2a5120)) }
+            IconButton(onClick = { state.previousChapter?.let(::open) }, enabled = !state.loading && state.previousChapter != null) { Symbol(R.drawable.sym_arrow_back, if (state.version.isClassical) tr(R.string.ui_5e50d51846) else tr(R.string.ui_393f2a5120)) }
             FilledTonalButton(onClick = { picker = true }, modifier = Modifier.weight(1f), enabled = !state.loading) {
                 Text(readerChapterTitle(state))
                 Spacer(Modifier.width(8.dp)); Symbol(R.drawable.sym_expand_more)
             }
-            IconButton(onClick = { model.read(state.readerBook, state.readerChapter + 1) }, enabled = !state.loading && state.readerChapter < state.chapterCount) { Symbol(R.drawable.sym_arrow_forward, if (state.version.isClassical) tr(R.string.ui_673ee5a5a4) else tr(R.string.ui_9443994bc3)) }
+            IconButton(onClick = { if (speech.active) model.speech.stop() else speakFrom((scroll.firstVisibleItemIndex - 1).coerceAtLeast(0)) },
+                enabled = !state.loading && state.chapter.isNotEmpty(), modifier = Modifier.testTag("reader.speak")) {
+                Symbol(if (speech.active) R.drawable.sym_stop else R.drawable.sym_volume, tr(if (speech.active) R.string.speech_stop else R.string.speech_start))
+            }
+            IconButton(onClick = { state.nextChapter?.let(::open) }, enabled = !state.loading && state.nextChapter != null) { Symbol(R.drawable.sym_arrow_forward, if (state.version.isClassical) tr(R.string.ui_673ee5a5a4) else tr(R.string.ui_9443994bc3)) }
         }
         if (!state.version.isClassical) Box(Modifier.padding(horizontal = 16.dp)) {
             TextButton(onClick = { parallelPicker = true }, modifier = Modifier.testTag("reader.parallel")) {
@@ -49,9 +89,15 @@ fun ReaderScreen(state: AppState, model: AppViewModel) {
                     text = { Text(peer.title) }, onClick = { model.parallelVersion(peer); parallelPicker = false })
             }
         }
+        speech.message?.let { message ->
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(tr(message), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                IconButton(onClick = model.speech::clearMessage) { Symbol(R.drawable.sym_close, tr(R.string.ui_ab752a7650)) }
+            }
+        }
         if (state.loading) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         else if (state.error != null) EmptyState(R.drawable.sym_info, tr(R.string.ui_573afa897f), state.error, action = { Button(onClick = { model.loadVersion(state.version) }) { Text(tr(R.string.ui_b8784c8dd5)) } })
-        else LazyColumn(state = scroll, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        else LazyColumn(state = scroll, modifier = Modifier.weight(1f).testTag("reader.list"), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             item {
                 Text(state.version.title, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp))
                 Text(if(state.version.isAnalects) tr(R.string.ui_c8886dc3da, Analects.chapterName(state.readerChapter)) else if(state.version.isQuran) tr(R.string.ui_d8fe21c999, state.readerChapter) else readerChapterTitle(state), style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp))
@@ -65,16 +111,27 @@ fun ReaderScreen(state: AppState, model: AppViewModel) {
                 val verse = state.chapter[i]
                 val saved = state.saved.any { it.verse.key == verse.key && it.version == state.version }
                 val highlighted = state.readerHighlight == verse.key.verse
-                Surface(onClick = { if (!highlighted) model.clearHighlight(); model.openDetail(verse) }, shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier.testTag(if (highlighted) "reader.highlight" else "reader.verse.${verse.key.encoded}"),
+                val chosen = verse.key in selection
+                val mark = state.highlights["${state.version.id}/${verse.key.encoded}"]
+                fun toggle() { selection = if (chosen) selection - verse.key else selection + verse.key }
+                Surface(shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.testTag(if (highlighted) "reader.highlight" else "reader.verse.${verse.key.encoded}")
+                        .semantics { selected = chosen }
+                        .combinedClickable(onLongClickLabel = tr(R.string.select_verses), onLongClick = ::toggle, onClick = {
+                            if (selection.isNotEmpty()) toggle()
+                            else { if (!highlighted) model.clearHighlight(); model.openDetail(verse) }
+                        }),
                     color = when {
+                        chosen -> MaterialTheme.colorScheme.tertiaryContainer
+                        speech.current == "${state.version.id}/${verse.key.encoded}" -> MaterialTheme.colorScheme.surfaceContainerHighest
                         highlighted -> MaterialTheme.colorScheme.primaryContainer
+                        mark != null -> Color(mark.argb).copy(alpha = 0.32f).compositeOver(MaterialTheme.colorScheme.surface)
                         saved -> MaterialTheme.colorScheme.secondaryContainer
                         else -> MaterialTheme.colorScheme.surface
                     }) {
                     Column(Modifier.fillMaxWidth().padding(vertical = 12.dp, horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text(verse.key.verse.toString(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.widthIn(min = 20.dp).padding(top = 5.dp))
+                            Text(verse.key.verse.toString(), style = MaterialTheme.typography.labelMedium, color = if (chosen) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.primary, modifier = Modifier.widthIn(min = 20.dp).padding(top = 5.dp))
                             Text(verse.text, style = verseTextStyle(state.version,state.fontSize,1.8f), modifier = Modifier.weight(1f))
                         }
                         val peer = state.parallelVersion
@@ -91,9 +148,30 @@ fun ReaderScreen(state: AppState, model: AppViewModel) {
                     }
                 }
             }
-            item { Text(if (state.version.isClassical) tr(R.string.ui_ca8b90f98d) else tr(R.string.ui_29d3c74283), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp)) }
+            item {
+                state.nextChapter?.let { next ->
+                    OutlinedButton(onClick = { open(next) }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp).testTag("reader.continue")) {
+                        Text(tr(R.string.continue_reading, readerChapterTitle(state, next)))
+                    }
+                }
+                Text((if (state.version.isClassical) tr(R.string.ui_ca8b90f98d) else tr(R.string.ui_29d3c74283)) + tr(R.string.select_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
+            }
+        }
+        if (selection.isNotEmpty() && !state.loading) {
+            val verses = state.chapter.filter { it.key in selection }
+            SelectionActions(verses, state, clear = { selection = emptySet() },
+                highlight = { model.highlight(verses, state.version, it); selection = emptySet() },
+                copy = { copyPassage(context, verses, state.version); selection = emptySet() },
+                share = { sharePassage(context, verses, state.version) },
+                image = { image = SharePassage(verses, state.version) },
+                save = { model.saveRange(verses, state.version); selection = emptySet() },
+                speak = {
+                    model.speech.speak(verses.map { SpeechItem("${state.version.id}/${it.key.encoded}", it.text) }, SpeechController.locale(state.version))
+                    selection = emptySet()
+                })
         }
     }
+    image?.let { ShareImageDialog(it) { image = null } }
     if (picker) {
         if (state.version.isAnalects) AnalectsChapterPicker(state.readerChapter, { picker = false }) { model.read(Analects.BOOK,it) }
         else if(state.version.isClassical) ClassicChapterPicker(Classics.forVersion(state.version)!!,state.readerChapter,{picker=false}) { model.read(state.version.defaultBook,it) }
@@ -102,11 +180,44 @@ fun ReaderScreen(state: AppState, model: AppViewModel) {
     }
 }
 
-private fun readerChapterTitle(state: AppState): String = when {
-    state.version.isClassical -> Classics.forVersion(state.version)!!.chapterTitle(state.readerChapter)
-    state.version.isQuran -> Quran.chapterTitle(state.readerChapter)
-    state.version==BibleVersion.VULGATE -> tr(R.string.ui_a8b275439c, Vulgate.bookName(state.readerBook), state.readerChapter)
-    else -> tr(R.string.ui_94f19500d5, org.yanjing.app.i18n.I18n.bookName(state.readerBook), state.readerChapter)
+private fun readerChapterTitle(state: AppState, target: ChapterRef = ChapterRef(state.readerBook, state.readerChapter)): String = when {
+    state.version.isClassical -> Classics.forVersion(state.version)!!.chapterTitle(target.chapter)
+    state.version.isQuran -> Quran.chapterTitle(target.chapter)
+    state.version==BibleVersion.VULGATE -> tr(R.string.ui_a8b275439c, Vulgate.bookName(target.book), target.chapter)
+    else -> tr(R.string.ui_94f19500d5, org.yanjing.app.i18n.I18n.bookName(target.book), target.chapter)
+}
+
+@Composable
+private fun SelectionActions(verses: List<Verse>, state: AppState, clear: () -> Unit, highlight: (HighlightColor?) -> Unit,
+                             copy: () -> Unit, share: () -> Unit, image: () -> Unit, save: () -> Unit, speak: () -> Unit) {
+    if (verses.isEmpty()) return
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, tonalElevation = 3.dp, modifier = Modifier.testTag("reader.selection")) {
+        Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+            Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(passageReference(verses.map { it.key }), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                IconButton(onClick = clear) { Symbol(R.drawable.sym_close, tr(R.string.select_clear)) }
+            }
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                for (color in HighlightColor.entries) {
+                    val label = tr(R.string.highlight_color, tr(when (color) {
+                        HighlightColor.YELLOW -> R.string.color_yellow; HighlightColor.GREEN -> R.string.color_green
+                        HighlightColor.BLUE -> R.string.color_blue; HighlightColor.PINK -> R.string.color_pink
+                    }))
+                    IconButton(onClick = { highlight(color) }, modifier = Modifier.testTag("highlight.${color.id}").semantics { contentDescription = label }) {
+                        Box(Modifier.size(24.dp).background(Color(color.argb), CircleShape))
+                    }
+                }
+                if (verses.any { "${state.version.id}/${it.key.encoded}" in state.highlights }) IconButton(onClick = { highlight(null) }, modifier = Modifier.testTag("highlight.none")) {
+                    Symbol(R.drawable.sym_color_reset, tr(R.string.highlight_remove))
+                }
+                IconButton(onClick = copy, modifier = Modifier.testTag("selection.copy")) { Symbol(R.drawable.sym_content_copy, tr(R.string.ui_63d90d9773)) }
+                IconButton(onClick = save, modifier = Modifier.testTag("selection.save")) { Symbol(R.drawable.sym_bookmark, tr(R.string.save_passage_range)) }
+                IconButton(onClick = share) { Symbol(R.drawable.sym_share, tr(R.string.ui_7e564575eb)) }
+                IconButton(onClick = image, modifier = Modifier.testTag("selection.image")) { Symbol(R.drawable.sym_image, tr(R.string.share_image)) }
+                IconButton(onClick = speak) { Symbol(R.drawable.sym_volume, tr(R.string.speech_start)) }
+            }
+        }
+    }
 }
 
 @Composable

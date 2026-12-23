@@ -16,7 +16,7 @@ class SemanticIndex(input: InputStream) {
     private val vectors: ByteArray
     init {
         IndexRows(input).use { rows ->
-            count = rows.count; dimensions = DIMENSIONS
+            count = rows.count; dimensions = rows.dimensions
             keys = IntArray(count); inverseNorms = FloatArray(count); vectors = ByteArray(count * dimensions)
             rows.scan({}) { i, encoded, inverse, row ->
                 keys[i] = encoded; inverseNorms[i] = inverse
@@ -50,7 +50,8 @@ class SemanticIndex(input: InputStream) {
     }
 
     companion object {
-        private const val DIMENSIONS = 512
+        /** The bundled Chinese model and the optional English model. */
+        private val DIMENSIONS = setOf(512, 384)
         private const val ROW_METADATA = 8
         const val MIN_COSINE = 0.53f
         const val MAX_SCORE_GAP = 0.10f
@@ -63,7 +64,7 @@ class SemanticIndex(input: InputStream) {
             IndexRows(input).use { rows ->
                 buildList {
                     rows.scan(checkpoint) { _, encoded, inverse, row ->
-                        if (decode(encoded) in keys) add(FloatArray(DIMENSIONS) { row[ROW_METADATA + it] * inverse })
+                        if (decode(encoded) in keys) add(FloatArray(rows.dimensions) { row[ROW_METADATA + it] * inverse })
                     }
                 }
             }
@@ -74,13 +75,16 @@ class SemanticIndex(input: InputStream) {
             excluded: Set<VerseKey> = emptySet(),
             accepts: (VerseKey) -> Boolean = { true },
             limit: Int = 5,
+            minimum: Float = MIN_COSINE,
+            include: Set<VerseKey> = emptySet(),
             checkpoint: () -> Unit = {}
         ): List<SemanticCandidate> = IndexRows(input).use { rows ->
-            require(queries.isNotEmpty() && queries.all { it.size == DIMENSIONS && it.all(Float::isFinite) })
+            require(queries.isNotEmpty() && queries.all { it.size == rows.dimensions && it.all(Float::isFinite) })
             require(limit > 0)
             val order = compareByDescending<SemanticCandidate> { it.cosine }
                 .thenBy { it.key.book }.thenBy { it.key.chapter }.thenBy { it.key.verse }
             val best = mutableListOf<SemanticCandidate>()
+            val recalled = LinkedHashMap<VerseKey, Float>()
             rows.scan(checkpoint) { _, encoded, inverse, row ->
                 val key = decode(encoded)
                 if (key !in excluded && accepts(key)) {
@@ -89,7 +93,8 @@ class SemanticIndex(input: InputStream) {
                         for (i in query.indices) dot += row[ROW_METADATA + i] * query[i]
                         (dot * inverse).coerceIn(-1f, 1f)
                     }
-                    if (score >= MIN_COSINE) {
+                    if (key in include && score > (recalled[key] ?: Float.NEGATIVE_INFINITY)) recalled[key] = score
+                    if (score >= minimum && (best.size < limit || score >= best.last().cosine)) {
                         val candidate = SemanticCandidate(key, score)
                         val prior = best.indexOfFirst { it.key == key }
                         if (prior >= 0 && best[prior].cosine >= score) return@scan
@@ -102,23 +107,28 @@ class SemanticIndex(input: InputStream) {
                     }
                 }
             }
-            best
+            val found = best.mapTo(HashSet()) { it.key }
+            best + recalled.filterKeys { it !in found }.map { (key, cosine) -> SemanticCandidate(key, cosine) }
         }
 
         private class IndexRows(input: InputStream) : AutoCloseable {
             private val stream = DataInputStream(input.buffered())
+            val dimensions: Int
             val count = try {
                 val header = ByteArray(20).also(stream::readFully)
                 require(String(header, 0, 8, Charsets.US_ASCII) == "YJSEM001") { "语义索引格式错误" }
                 val buffer = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN).apply { position(8) }
-                buffer.int.also { require(it in 1..60000 && buffer.int == DIMENSIONS && buffer.int == 256) }
+                val rows = buffer.int
+                dimensions = buffer.int
+                require(rows in 1..60000 && dimensions in DIMENSIONS && buffer.int == 256)
+                rows
             } catch (failure: Exception) {
                 stream.close()
                 throw failure
             }
 
             fun scan(checkpoint: () -> Unit, visit: (Int, Int, Float, ByteArray) -> Unit) {
-                val row = ByteArray(DIMENSIONS + ROW_METADATA)
+                val row = ByteArray(dimensions + ROW_METADATA)
                 val buffer = ByteBuffer.wrap(row).order(ByteOrder.LITTLE_ENDIAN)
                 repeat(count) { i ->
                     if (i % 128 == 0) checkpoint()

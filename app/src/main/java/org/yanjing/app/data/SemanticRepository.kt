@@ -11,7 +11,7 @@ import org.yanjing.app.core.*
 import org.yanjing.app.core.semantic.*
 
 class SemanticRepository(context: Context, private val normalizer: TextNormalizer,
-    private val encoder: SemanticEncoder = RemoteSemanticEncoder(context)) {
+    private val encoder: SemanticEncoder = RemoteSemanticEncoder(context), private val english: EnglishPack? = null) {
     private val app = context.applicationContext
     private val mutex = Mutex()
     private data class Retrieval(val index: SemanticIndex, val ranker: SemanticRanker)
@@ -24,25 +24,70 @@ class SemanticRepository(context: Context, private val normalizer: TextNormalize
         else -> "${version.id}.i8"
     }
 
+    /** The Chinese text that a translation's shared index was built from. */
+    private fun canonicalVersion(version: BibleVersion) = when (version.scripture) {
+        Scripture.BIBLE -> BibleVersion.CUVS
+        Scripture.QURAN -> BibleVersion.QURAN_ZH
+        else -> version
+    }
+
+    private val conceptGroups by lazy {
+        app.assets.open("semantic/concepts.txt").bufferedReader().useLines { lines ->
+            lines.filter { it.isNotBlank() && !it.startsWith('#') }.map { it.split('|') }.toList()
+        }
+    }
+    private val concepts by lazy { SemanticConcepts(conceptGroups, normalizer) }
+
     private suspend fun embedding(raw: String): FloatArray {
         currentCoroutineContext().ensureActive()
         return encoder.encode(prefix + normalizer.forSemantic(raw)).also { currentCoroutineContext().ensureActive() }
     }
+
+    /** English questions use the English pack when it is installed. A Vulgate reader may well be typing Latin. */
+    private fun usesEnglish(raw: String, version: BibleVersion) = version.scripture == Scripture.BIBLE &&
+        version != BibleVersion.VULGATE && english?.installed() == true && EnglishPack.accepts(raw)
+
+    private suspend fun englishCandidates(raw: String, limit: Int, accepts: (VerseKey) -> Boolean): List<SemanticCandidate> {
+        val pack = requireNotNull(english)
+        val vector = encoder.encodeEnglish(pack.queryPrefix + raw.trim())
+        val found = withContext(Dispatchers.IO) {
+            SemanticIndex.scan(pack.openIndex(), listOf(vector), limit = limit, minimum = EnglishPack.MIN_COSINE,
+                accepts = accepts, checkpoint = { ensureActive() })
+        }
+        val floor = (found.firstOrNull()?.cosine ?: return emptyList()) - EnglishPack.MAX_GAP
+        return found.filter { it.cosine >= floor }
+    }
+
+    private fun displayable(repository: BibleRepository, version: BibleVersion, key: VerseKey) =
+        version != BibleVersion.VULGATE || repository.displayKeys(version, key).isNotEmpty()
 
     private suspend fun nearest(
         repository: BibleRepository, version: BibleVersion, vectors: List<FloatArray>, excluded: Set<VerseKey> = emptySet()
     ): List<SearchHit> {
         val candidates = withContext(Dispatchers.IO) {
             SemanticIndex.scan(app.assets.open(indexAsset(version)), vectors, excluded,
-                accepts = { version != BibleVersion.VULGATE || repository.displayKeys(version, it).isNotEmpty() },
-                checkpoint = { ensureActive() })
+                accepts = { displayable(repository, version, it) }, checkpoint = { ensureActive() })
         }
-        val keys = candidates.associateWith { repository.displayKeys(version, it.key) }
-        val texts = repository.versesAt(version, keys.values.flatten().toSet())
-        return candidates.flatMap { candidate ->
-            keys.getValue(candidate).mapNotNull { key -> texts[key]?.let {
-                SearchHit(it, candidate.cosine.toDouble(), tr(R.string.offline_similarity), setOf(SearchMode.SEMANTIC))
-            } }
+        return hits(repository, version, candidates.map { it.key to it.cosine.toDouble() })
+    }
+
+    /** The same second-stage ranking as single-text search, read from disk one corpus at a time. */
+    private suspend fun ranked(repository: BibleRepository, version: BibleVersion, raw: String, vector: FloatArray): List<SearchHit> {
+        val canonical = canonicalVersion(version)
+        val evidence = StreamedEvidence(raw, concepts, ExpressionLexicon.forVersion(canonical))
+            .also { stream -> repository.forEachVerse(canonical, stream::add) }.finish()
+        val candidates = withContext(Dispatchers.IO) {
+            SemanticIndex.scan(app.assets.open(indexAsset(version)), listOf(vector), accepts = { displayable(repository, version, it) },
+                limit = CANDIDATES, minimum = SemanticScore.MIN_COSINE, include = evidence.seeds, checkpoint = { ensureActive() })
+        }
+        return hits(repository, version, SemanticScore.rank(candidates) { evidence[it] }.take(5).map { it.key to it.score })
+    }
+
+    private suspend fun hits(repository: BibleRepository, version: BibleVersion, scored: List<Pair<VerseKey, Double>>): List<SearchHit> {
+        val keys = scored.map { (key, score) -> repository.displayKeys(version, key) to score }
+        val texts = repository.versesAt(version, keys.flatMap { it.first }.toSet())
+        return keys.flatMap { (display, score) ->
+            display.mapNotNull { key -> texts[key]?.let { SearchHit(it, score, tr(R.string.offline_similarity), setOf(SearchMode.SEMANTIC)) } }
         }.distinctBy { it.verse.key }.take(5)
     }
 
@@ -84,16 +129,21 @@ class SemanticRepository(context: Context, private val normalizer: TextNormalize
         reference(raw, versions, repository)?.let { return@withLock it }
         indexes.clear()
         val useSemantic = SearchMode.SEMANTIC in modes
-        val vector = if (useSemantic) semanticOrNull { withContext(Dispatchers.Default) { embedding(raw) } } else null
-        var unavailable = useSemantic && vector == null
+        val englishVersion = versions.firstOrNull { useSemantic && usesEnglish(raw, it) }
+        val englishHits = englishVersion?.let { version ->
+            semanticOrNull { hits(repository, version, englishCandidates(raw, 5) { true }.map { it.key to it.cosine.toDouble() }) }
+        }
+        // The Chinese model cannot judge an English question, so the other texts are searched by their words only.
+        val vector = if (useSemantic && englishVersion == null) semanticOrNull { withContext(Dispatchers.Default) { embedding(raw) } } else null
+        var unavailable = useSemantic && vector == null && englishHits == null
         val semanticHits = mutableMapOf<BibleVersion, List<SearchHit>>()
         if (vector != null) for (version in versions) {
             currentCoroutineContext().ensureActive()
-            val hits = semanticOrNull { nearest(repository, version, listOf(vector)) }
+            val hits = semanticOrNull { ranked(repository, version, raw, vector) }
             if (hits == null) unavailable = true else semanticHits[version] = hits
         }
-        val threshold = maxOf(SemanticIndex.MIN_COSINE.toDouble(),
-            (semanticHits.values.flatten().maxOfOrNull { it.score } ?: 1.0) - SemanticIndex.MAX_SCORE_GAP)
+        if (englishVersion != null && englishHits != null) for (version in versions) semanticHits[version] = if (version == englishVersion) englishHits else emptyList()
+        val threshold = if (englishHits != null) 0.0 else SemanticScore.cutoff(semanticHits.values.flatten().maxOfOrNull { it.score } ?: 1.0)
         val groups = versions.mapNotNull { version ->
             currentCoroutineContext().ensureActive()
             val meaning = semanticHits[version].orEmpty().filter { it.score >= threshold }
@@ -136,14 +186,18 @@ class SemanticRepository(context: Context, private val normalizer: TextNormalize
     catch (_: Exception) { null }
 
     suspend fun search(raw: String, engine: SearchEngine, testament: Testament, limit: Int): SearchResponse = mutex.withLock {
-        val canonicalVersion = when(engine.version.scripture) { Scripture.BIBLE -> BibleVersion.CUVS; Scripture.QURAN -> BibleVersion.QURAN_ZH; else -> engine.version }
+        if (usesEnglish(raw, engine.version)) {
+            val found = englishCandidates(raw, limit) { testament.accepts(it.book) && engine.verse(it) != null }
+            val hits = found.flatMap { candidate ->
+                engine.versesForSemanticKey(candidate.key).map { SearchHit(it, candidate.cosine.toDouble(), tr(R.string.ui_ac804358b8), setOf(SearchMode.SEMANTIC)) }
+            }.distinctBy { it.verse.key }
+            return@withLock SearchResponse(hits, hits.size, if (hits.isEmpty()) tr(R.string.ui_0a42d9f03d) else null)
+        }
+        val canonicalVersion = canonicalVersion(engine.version)
         val retrieval = indexes[canonicalVersion] ?: withContext(Dispatchers.IO) {
             val asset = indexAsset(canonicalVersion)
             val verses = if (engine.version == canonicalVersion) engine.verses else BibleRepository(app).load(canonicalVersion).verses
-            val groups = app.assets.open("semantic/concepts.txt").bufferedReader().useLines { lines ->
-                lines.filter { it.isNotBlank() && !it.startsWith('#') }.map { it.split('|') }.toList()
-            }
-            Retrieval(SemanticIndex(app.assets.open(asset)), SemanticRanker(verses, normalizer, groups, ExpressionLexicon.forVersion(canonicalVersion)))
+            Retrieval(SemanticIndex(app.assets.open(asset)), SemanticRanker(verses, normalizer, conceptGroups, ExpressionLexicon.forVersion(canonicalVersion)))
                 .also {
                     // Keep one corpus's lexical postings resident on memory-constrained phones.
                     indexes.clear()
@@ -156,7 +210,7 @@ class SemanticRepository(context: Context, private val normalizer: TextNormalize
             ensureActive()
             val job = currentCoroutineContext().job
             val seeds = retrieval.ranker.seeds(raw, checkpoint = { job.ensureActive() })
-            val candidates = retrieval.index.nearest(vector, maxOf(120,limit),
+            val candidates = retrieval.index.nearest(vector, maxOf(CANDIDATES, limit),
                 accepts = { testament.accepts(it.book) && engine.verse(it) != null }, checkpoint = { job.ensureActive() }, include = seeds)
             val ranked = retrieval.ranker.rank(raw,candidates,limit)
             val hits = ranked.flatMap { candidate ->
@@ -165,6 +219,9 @@ class SemanticRepository(context: Context, private val normalizer: TextNormalize
             SearchResponse(hits, hits.size, if (hits.isEmpty()) tr(R.string.ui_0a42d9f03d) else null)
         }
     }
+
+    private companion object { const val CANDIDATES = 120 }
+
     fun close() {
         // Cleanup waits off the main thread for an in-flight native inference to finish.
         val cleanup = CoroutineScope(SupervisorJob() + Dispatchers.IO)

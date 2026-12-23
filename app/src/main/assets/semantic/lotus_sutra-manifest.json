@@ -16,16 +16,16 @@
   "onnxRuntime": "1.25.1",
   "sourceVersion": "lotus_sutra",
   "verses": 504,
-  "passages": 3621,
-  "corpusSha256": "4b0fc6d32384a9143bb6fd8812d2d2f804bd4ecd6797eaebb2ca740b380b7857",
+  "passages": 4593,
+  "corpusSha256": "e792b44310657c9548d7d0ce2ceab3b66abf9d5557fda21f120876827b3e36ec",
   "files": {
     "bge-small-zh-int8.onnx": {
       "bytes": 24010842,
       "sha256": "15b717c382bcb518ba457b93ea6850ede7f4f1cd8937454aa06972366cd19bcc"
     },
     "lotus_sutra.i8": {
-      "bytes": 1882940,
-      "sha256": "aafa11e2bbe45e0a2dfb1c7cb5ee5f7bbce361dd6fb50203fc63a1a4e8974e46"
+      "bytes": 2388380,
+      "sha256": "bf881731a6581a7fda88c2b113db09682d2bbfd6e7f3e142cff1a72ba459f393"
     },
     "vocab.txt": {
       "bytes": 109540,

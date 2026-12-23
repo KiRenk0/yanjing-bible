@@ -42,7 +42,7 @@ internal fun SavedScreen(state: AppState, model: AppViewModel, save: (Verse, Bib
     LaunchedEffect(tags) { tag?.let { if (it !in tags) tag = null } }
     val filtered = remember(state.saved, scripture, tag, query) { model.filteredSaved(scripture, tag, query) }
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { BackupActions(state.saved, model, state.savedReady) }
+        item { BackupActions(state.saved, model, state.savedReady, state.highlights) }
         if (state.saved.isNotEmpty()) {
             item {
                 OutlinedTextField(value = query, onValueChange = { query = it }, singleLine = true,
@@ -99,7 +99,7 @@ internal fun NoteEditor(item: SavedVerse, dismiss: () -> Unit, save: (String, Li
 }
 
 @Composable
-internal fun BackupActions(saved: List<SavedVerse>, model: AppViewModel, enabled: Boolean) {
+internal fun BackupActions(saved: List<SavedVerse>, model: AppViewModel, enabled: Boolean, highlights: Map<String, HighlightColor>) {
     var expanded by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<Int?>(null) }
     var preview by remember { mutableStateOf<BackupPreview?>(null) }
@@ -114,7 +114,7 @@ internal fun BackupActions(saved: List<SavedVerse>, model: AppViewModel, enabled
         scope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    val bytes = if (markdown) SavedBackup.markdown(snapshot, ::versionCredit) else SavedBackup.json(snapshot)
+                    val bytes = if (markdown) SavedBackup.markdown(snapshot, ::versionCredit) else SavedBackup.json(snapshot, highlights = highlights)
                     requireNotNull(resolver.openOutputStream(uri, "wt")).use { it.write(bytes) }
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
@@ -151,6 +151,7 @@ internal fun BackupActions(saved: List<SavedVerse>, model: AppViewModel, enabled
         AlertDialog(onDismissRequest = { preview = null }, title = { Text(tr(R.string.backup_confirm)) },
             text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(tr(R.string.backup_summary, added, updated, ignored))
+                if (proposed.highlights.isNotEmpty()) Text(tr(R.string.backup_highlights, proposed.highlights.size))
                 Text(tr(R.string.backup_merge_rule))
             } },
             confirmButton = { TextButton(onClick = { model.mergeBackup(proposed); preview = null; message = R.string.backup_done }) { Text(tr(R.string.backup_confirm)) } },

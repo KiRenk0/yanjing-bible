@@ -34,6 +34,10 @@ with zipfile.ZipFile(ipa) as archive:
         assert prefix + language + '.lproj/Localizable.strings' in archive.namelist(), language
     assert len(archive.read(prefix + 'Corpus/Licenses.txt')) > 1000
     assert prefix + 'PrivacyInfo.xcprivacy' in archive.namelist()
+    widget = prefix + 'PlugIns/YanJingWidget.appex/'
+    widget_info = plistlib.loads(archive.read(widget + 'Info.plist'))
+    assert widget_info['CFBundleIdentifier'] == 'org.yanjing.app.widget' and widget_info['CFBundleVersion'] == info['CFBundleVersion']
+    assert len(json.loads(archive.read(widget + 'daily-widget.json'))['passages']) == 113
     devotions_bytes = archive.read(prefix + 'Corpus/devotions/catalog.json')
     devotions = json.loads(devotions_bytes)
     assert len(devotions['prayers']) == 12 and len(devotions['sets']) == 4

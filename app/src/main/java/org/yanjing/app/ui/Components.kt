@@ -40,10 +40,16 @@ fun copyVerse(context: Context, verse: Verse, version: BibleVersion) {
     val text = exportedVerse(verse, version)
     (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText(verse.key.reference, text))
 }
-fun shareVerse(context: Context, verse: Verse, version: BibleVersion) {
+fun shareVerse(context: Context, verse: Verse, version: BibleVersion) = sharePassage(context, listOf(verse), version)
+
+fun copyPassage(context: Context, verses: List<Verse>, version: BibleVersion) {
+    (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+        .setPrimaryClip(ClipData.newPlainText(passageReference(verses.map { it.key }), exportedPassage(verses, version)))
+}
+fun sharePassage(context: Context, verses: List<Verse>, version: BibleVersion) {
     context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
-        putExtra(Intent.EXTRA_TEXT, exportedVerse(verse, version))
+        putExtra(Intent.EXTRA_TEXT, exportedPassage(verses, version))
     }, tr(R.string.ui_2c3262050b)))
 }
 
@@ -58,6 +64,14 @@ fun versionCredit(version: BibleVersion): String = when (version) {
 fun exportedVerse(verse: Verse, version: BibleVersion): String {
     val credit = "\n" + versionCredit(version)
     return "${verse.text}\n——${verse.key.reference}（${version.title}）$credit"
+}
+
+/** Several verses of one chapter keep their numbers and share one reference and credit. */
+fun exportedPassage(verses: List<Verse>, version: BibleVersion): String {
+    val sorted = verses.sortedBy { it.key.verse }
+    if (sorted.size == 1) return exportedVerse(sorted.single(), version)
+    return sorted.joinToString("\n") { "${it.key.verse} ${it.text}" } +
+        "\n——${passageReference(sorted.map { it.key })}（${version.title}）\n${versionCredit(version)}"
 }
 
 @Composable

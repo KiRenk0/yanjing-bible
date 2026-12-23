@@ -1,0 +1,42 @@
+# Modern English questions against the King James text. Written before any result was seen.
+# split	query	accepted canonical verses (or - when nothing in the Bible answers it)
+dev	Don't worry about tomorrow	40:6:34
+dev	You can't serve money and God at the same time	40:6:24|42:16:13
+dev	A soft reply calms an angry person	20:15:1
+dev	Treat other people the way you want to be treated	40:7:12|42:6:31
+dev	Pride comes before a fall	20:16:18
+dev	Two are better than one because they can help each other up	21:4:9|21:4:10
+dev	God will wipe away every tear	66:21:4|66:7:17
+dev	Forgive someone again and again, not just seven times	40:18:22|42:17:4
+dev	Be quick to listen and slow to get angry	59:1:19
+dev	Faith without action is dead	59:2:17|59:2:20|59:2:26
+dev	Come to me if you are tired and I will let you rest	40:11:28
+dev	There is a right time for everything	21:3:1
+dev	Stop judging others or you will be judged	40:7:1|42:6:37
+dev	Give thanks whatever happens	52:5:18|49:5:20
+dev	How do I pair Bluetooth headphones with my phone	-
+dev	What is the refund policy for train tickets	-
+dev	Install a Python package for reading CSV files	-
+dev	Which graphics card should I buy for gaming	-
+holdout	Love your enemies and pray for people who hurt you	40:5:44|42:6:27|42:6:28
+holdout	A true friend sticks closer than family	20:18:24
+holdout	Do not be afraid, I am with you and will help you	23:41:10|23:41:13|1:26:24|23:43:5
+holdout	Our bodies are temples	46:6:19|46:3:16
+holdout	Loving money leads to all sorts of evil	54:6:10
+holdout	Look after orphans and widows	59:1:27|23:1:17|2:22:22
+holdout	It is better to give than to receive	44:20:35
+holdout	People look at the outside but God sees the heart	9:16:7
+holdout	Work hard at whatever you do	21:9:10|51:3:23
+holdout	Everyone has done wrong and fallen short	45:3:23
+holdout	Don't let the sun go down while you are still angry	49:4:26
+holdout	Pointing out a tiny fault in someone while ignoring your own big one	40:7:3|40:7:4|40:7:5|42:6:41|42:6:42
+holdout	The shepherd leaves ninety nine sheep to look for one	40:18:12|42:15:4
+holdout	Weeping may last for a night but joy comes in the morning	19:30:5
+holdout	Teach children the right way and they will not leave it when they are old	20:22:6
+holdout	Husbands should love their wives	49:5:25|49:5:28|51:3:19
+holdout	You reap what you sow	48:6:7|47:9:6|18:4:8
+holdout	Life is short like a mist that vanishes	59:4:14
+holdout	Will it rain in Hong Kong tomorrow afternoon	-
+holdout	Configure an Nginx reverse proxy	-
+holdout	Solve a quadratic equation with two real roots	-
+holdout	What time does this restaurant close	-

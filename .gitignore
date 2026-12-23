@@ -20,6 +20,7 @@ dist/
 *.p12
 signing.properties
 ios/YanJing/Resources/Corpus/
+ios/YanJingWidget/daily-widget.json
 ios/DerivedData/
 ios/build/
 **/xcuserdata/

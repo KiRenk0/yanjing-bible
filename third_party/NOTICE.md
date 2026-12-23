@@ -12,6 +12,8 @@
 - ONNX 转换：Xenova/bge-small-zh-v1.5，固定修订 75c43b069aac4d136ba6bc1122f995fedcfd2781，int8 模型；保留原 MIT 许可。https://huggingface.co/Xenova/bge-small-zh-v1.5
 - ONNX Runtime 1.25.1：Microsoft，MIT，并附该版本的第三方声明。https://github.com/microsoft/onnxruntime/tree/v1.25.1
 - AndroidX WorkManager：Apache-2.0，用于版本检查与可恢复下载。
+- 可选英文句意包（不随安装包附带，由用户主动下载）：BAAI/bge-small-en-v1.5，MIT，© 2023 BAAI；Xenova/bge-small-en-v1.5 int8 转换，固定修订 ea104dacec62c0de699686887e3f920caeb4f3e3。索引仅由所附 KJV 文本生成。大小与 SHA-256 固定在 assets/semantic/english-pack.json。https://huggingface.co/Xenova/bge-small-en-v1.5
+- 每日经文、主题选段与读经计划：由本项目整理，见源码 data/reading.json。主题并列只表示话题相近，不表示教义相同。古兰经 30 卷按通行的 juz 起点划分。
 
 程序会清除原始模块中的标记标签及中文源文本的分词空格，不改变经文词句。简繁转换可能涉及异体字选择，核对时可切换繁体源文本。原始文件与生成资源的 SHA-256、每版节数写入 data-manifest.json。所用源码版本为 e1b254cef86d0e65b1a5d1a94b8b112d0f296a2c。
 
@@ -47,7 +49,8 @@ v1.4 的句意查询另使用本项目维护的通用同义词与常用表达作
 - 心经（玄奘，7 段）、金刚经（鸠摩罗什，32 分、127 段）：hooosberg/Rushi @ bda9d95a2876aec4dc4d8b60b2594d9de79a1062，scriptures/**/*.md 的 CC0 1.0 dedication；见 hooosberg-LICENSE.txt。仅提取正文，不将译者说明、分目现代简述或来源元数据混入原文。
 - 道德经（81 章）、庄子（内、外、杂共 33 篇、480 段）：banghuazhao/Chinese-Classical-Literature-Android @ f2c40b864c00c97d2d148a82857884fe8ba527d4，MIT，© 2024 Banghua Zhao；见 banghuazhao-LICENSE.txt。
 - 原始文件与固定版本哈希保留在源码 data/classics/sources、scripts/classic-sources.json；APK 内只放完整正文、必要元数据及检索字段，避免重复携带原始 JSON。空白分隔按显示段落整理，原文字符不改写，检索归一化另存字段。
-- 额外现代汉语检索提示由本项目独立编写，见 classics/search-hints.json；用于辅助查找，不是完整翻译或权威注疏。原文和提示分开显示，复制分享保留原文。
+- 上述八部经典的现代汉语检索释义由本项目独立编写（起草使用了 AI 辅助），源文件见源码 data/classics/glosses，逐段对应；标“-”的段落（问答过渡、偈颂引导句、咒语音译）没有释义。常用表达关联见 classics/search-hints.json。两者只用于辅助查找，不是完整翻译或权威注疏，未经宗教或学术机构审定。原文和释义分开显示，复制分享只导出原文。
+- 法华经的释义字段随其正文衍生检索字段一并按 CC BY-NC-SA 3.0 TW 及 CBETA 非营利条件分发。
 
 拉丁文圣经与分节数据：
 - Vulgata Clementina：公有领域古典拉丁文文本，来自 Scrollmapper/bible_databases @ e1b254cef86d0e65b1a5d1a94b8b112d0f296a2c 的 sources/la/VulgClementine，数据仓库 MIT（scrollmapper-LICENSE.txt）。完整 73 卷、35,809 非空节；源数据库另外五个全空附录占位不计为书卷。原始 JSON、SHA-256 随源码 data/latin 保存，正文保留原版章号与节号。

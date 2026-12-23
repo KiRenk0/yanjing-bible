@@ -1446,8 +1446,8 @@
   },
   {
     "key": "devotions_subtitle",
-    "en": "Rosary · Prayers",
-    "source": "玫瑰经 · 常用祷词"
+    "en": "Reading plans · Rosary · Prayers",
+    "source": "读经计划 · 玫瑰经 · 常用祷词"
   },
   {
     "key": "devotions_prayers",
@@ -1801,5 +1801,269 @@
     "source": "此译本暂无对应经文",
     "en": "No corresponding passage in this version",
     "zhHant": "此譯本暫無對應經文"
+  },
+  {
+    "key": "share_image",
+    "source": "分享图片",
+    "en": "Share as image",
+    "zhHant": "分享圖片"
+  },
+  {
+    "key": "image_style_paper",
+    "source": "纸色",
+    "en": "Paper",
+    "zhHant": "紙色"
+  },
+  {
+    "key": "image_style_night",
+    "source": "深色",
+    "en": "Dark",
+    "zhHant": "深色"
+  },
+  {
+    "key": "image_style_vertical",
+    "source": "竖排",
+    "en": "Vertical",
+    "zhHant": "豎排"
+  },
+  {
+    "key": "image_error",
+    "source": "无法生成图片，请重试。",
+    "en": "Could not create the image. Please try again.",
+    "zhHant": "無法生成圖片，請重試。"
+  },
+  {
+    "key": "image_too_long",
+    "source": "这段经文放不进一张图，请少选几节。",
+    "en": "This passage does not fit in one image. Select fewer verses.",
+    "zhHant": "這段經文放不進一張圖，請少選幾節。"
+  },
+  {
+    "key": "speech_start",
+    "source": "朗读",
+    "en": "Read aloud",
+    "zhHant": "朗讀"
+  },
+  {
+    "key": "speech_stop",
+    "source": "停止朗读",
+    "en": "Stop reading aloud",
+    "zhHant": "停止朗讀"
+  },
+  {
+    "key": "speech_unavailable",
+    "source": "设备的朗读功能暂时不可用，请检查系统的文字转语音设置。",
+    "en": "Reading aloud is unavailable. Check the device text-to-speech settings.",
+    "zhHant": "設備的朗讀功能暫時不可用，請檢查系統的文字轉語音設置。"
+  },
+  {
+    "key": "speech_language_unavailable",
+    "source": "设备没有这种语言的语音，可在系统的文字转语音设置中下载。",
+    "en": "This device has no voice for the language. Download one in the text-to-speech settings.",
+    "zhHant": "設備沒有這種語言的語音，可在系統的文字轉語音設置中下載。"
+  },
+  {
+    "key": "select_verses",
+    "source": "选择多节",
+    "en": "Select verses",
+    "zhHant": "選擇多節"
+  },
+  {
+    "key": "select_hint",
+    "source": "长按可多选、划线或生成图片。",
+    "en": " Long-press to select verses, highlight them or make an image.",
+    "zhHant": "長按可多選、劃線或生成圖片。"
+  },
+  {
+    "key": "select_clear",
+    "source": "取消选择",
+    "en": "Clear selection",
+    "zhHant": "取消選擇"
+  },
+  {
+    "key": "highlight_color",
+    "source": "划线：%1$s",
+    "en": "Highlight: %1$s",
+    "zhHant": "劃線：%1$s"
+  },
+  {
+    "key": "color_yellow",
+    "source": "黄色",
+    "en": "yellow",
+    "zhHant": "黃色"
+  },
+  {
+    "key": "color_green",
+    "source": "绿色",
+    "en": "green",
+    "zhHant": "綠色"
+  },
+  {
+    "key": "color_blue",
+    "source": "蓝色",
+    "en": "blue",
+    "zhHant": "藍色"
+  },
+  {
+    "key": "color_pink",
+    "source": "粉色",
+    "en": "pink",
+    "zhHant": "粉色"
+  },
+  {
+    "key": "highlight_remove",
+    "source": "清除划线",
+    "en": "Remove highlight",
+    "zhHant": "清除劃線"
+  },
+  {
+    "key": "continue_reading",
+    "source": "继续阅读：%1$s",
+    "en": "Continue to %1$s",
+    "zhHant": "繼續閱讀：%1$s"
+  },
+  {
+    "key": "backup_highlights",
+    "source": "划线 %1$d 处",
+    "en": "Highlights: %1$d",
+    "zhHant": "劃線 %1$d 處"
+  },
+  {
+    "key": "daily_passage",
+    "source": "每日经文",
+    "en": "Passage of the day",
+    "zhHant": "每日經文"
+  },
+  {
+    "key": "browse_themes",
+    "source": "主题浏览",
+    "en": "Browse by theme",
+    "zhHant": "主題瀏覽"
+  },
+  {
+    "key": "theme_notice",
+    "source": "选段由本项目整理。放在同一主题下只表示话题相近，不表示各传统的教义相同，请结合上下文阅读。",
+    "en": "Passages chosen by this project. Sharing a theme means a similar topic, not the same doctrine. Read each one in context.",
+    "zhHant": "選段由本項目整理。放在同一主題下只表示話題相近，不表示各傳統的教義相同，請結合上下文閱讀。"
+  },
+  {
+    "key": "reading_plans",
+    "source": "读经计划",
+    "en": "Reading plans",
+    "zhHant": "讀經計劃"
+  },
+  {
+    "key": "reading_plans_hint",
+    "source": "按自己的节奏读，漏掉的日子会留在下一步。进度只保存在本机。",
+    "en": "Read at your own pace; missed days stay next in line. Progress is kept only on this device.",
+    "zhHant": "按自己的節奏讀，漏掉的日子會留在下一步。進度只保存在本機。"
+  },
+  {
+    "key": "plan_progress",
+    "source": "已完成 %1$d / %2$d 天",
+    "en": "%1$d of %2$d days done",
+    "zhHant": "已完成 %1$d / %2$d 天"
+  },
+  {
+    "key": "plan_finished",
+    "source": "已全部读完",
+    "en": "Plan complete",
+    "zhHant": "已全部讀完"
+  },
+  {
+    "key": "plan_day",
+    "source": "第 %1$d 天",
+    "en": "Day %1$d",
+    "zhHant": "第 %1$d 天"
+  },
+  {
+    "key": "plan_read",
+    "source": "开始阅读",
+    "en": "Start reading",
+    "zhHant": "開始閱讀"
+  },
+  {
+    "key": "plan_mark_done",
+    "source": "标记已读",
+    "en": "Mark as read",
+    "zhHant": "標記已讀"
+  },
+  {
+    "key": "plan_reset",
+    "source": "重新开始计划",
+    "en": "Restart plan",
+    "zhHant": "重新開始計劃"
+  },
+  {
+    "key": "plan_reset_hint",
+    "source": "此计划的已读记录会清空，收藏和划线不受影响。",
+    "en": "This clears the days marked as read in this plan. Saved passages and highlights are kept.",
+    "zhHant": "此計劃的已讀記錄會清空，收藏和劃線不受影響。"
+  },
+  {
+    "key": "widget_description",
+    "source": "每天一节，点按查看上下文。",
+    "en": "One passage a day. Tap to read it in context.",
+    "zhHant": "每天一節，點按查看上下文。"
+  },
+  {
+    "key": "lookup_action",
+    "source": "在盐筋中查找",
+    "en": "Look up in YanJing",
+    "zhHant": "在鹽筋中查找"
+  },
+  {
+    "key": "english_search",
+    "source": "英文句意搜索",
+    "en": "English meaning search",
+    "zhHant": "英文句意搜索"
+  },
+  {
+    "key": "english_search_hint",
+    "source": "用现代英文描述意思，查找英文圣经（KJV）。需下载 %1$d MB，之后离线使用。其他经典没有附带英文文本，不在范围内。",
+    "en": "Describe a meaning in modern English to find Bible passages (KJV). Needs a %1$d MB download, then works offline. The other texts have no bundled English version, so they are not covered.",
+    "zhHant": "用現代英文描述意思，查找英文聖經（KJV）。需下載 %1$d MB，之後離線使用。其他經典沒有附帶英文文本，不在範圍內。"
+  },
+  {
+    "key": "english_download",
+    "source": "下载（%1$d MB）",
+    "en": "Download (%1$d MB)",
+    "zhHant": "下載（%1$d MB）"
+  },
+  {
+    "key": "english_pause",
+    "source": "暂停下载 · %1$d%%",
+    "en": "Pause download · %1$d%%",
+    "zhHant": "暫停下載 · %1$d%%"
+  },
+  {
+    "key": "english_installed",
+    "source": "已安装，输入英文即可使用",
+    "en": "Installed. Type an English question to use it",
+    "zhHant": "已安裝，輸入英文即可使用"
+  },
+  {
+    "key": "english_remove",
+    "source": "删除下载内容",
+    "en": "Remove download",
+    "zhHant": "刪除下載內容"
+  },
+  {
+    "key": "english_no_space",
+    "source": "存储空间不足。",
+    "en": "Not enough storage space.",
+    "zhHant": "存儲空間不足。"
+  },
+  {
+    "key": "english_download_failed",
+    "source": "下载未完成，已下载的部分会保留，可稍后重试。",
+    "en": "The download did not finish. The part already downloaded is kept; try again later.",
+    "zhHant": "下載未完成，已下載的部分會保留，可稍後重試。"
+  },
+  {
+    "key": "english_suggestion",
+    "source": "用英文描述意思时，可先在设置中下载“英文句意搜索”。",
+    "en": "To search by meaning in English, first download English meaning search in Settings.",
+    "zhHant": "用英文描述意思時，可先在設置中下載“英文句意搜索”。"
   }
 ]
