@@ -14,11 +14,11 @@ const sha256=crypto.createHash('sha256').update(bytes).digest('hex');
 const metadata={schema:1,applicationId:'org.yanjing.app',versionCode,versionName,minSdk:26,
   apkUrl:`https://github.com/KiRenk0/yanjing-bible/releases/download/v${versionName}/${apkName}`,
   size:bytes.length,sha256,
-  notes:'新增全部经典跨库句意检索、相近经文（同经典／跨经典）、收藏个人笔记与标签筛选、跨端离线 JSON 备份合并与 Markdown 笔记导出、阅读对照译本及玫瑰经经文预览。提供 Android APK 与 iOS 未签名 IPA，Android 保持原签名可覆盖升级。',
+  notes:'八部经典新增 1,667 段白话检索释义，改进全部经典搜索；阅读页记住位置、跨卷续读、多选与四色划线；新增经文图片、每日经文与小组件、读经计划、朗读、主题浏览、从其他应用查找，以及可选下载的英文句意搜索。Android 保持原签名，可覆盖升级。',
   notesLocalized:{
-    en:'Adds All Texts semantic search, Related Passages (same or across texts), personal notes and tags with filtering, cross-platform offline JSON backup merge and Markdown study notes export, parallel translation reading and Rosary scripture previews. APK and unsigned iOS IPA included. Android keeps its existing signing certificate.',
-    'zh-CN':'新增全部经典跨库句意检索、相近经文（同经典／跨经典）、收藏个人笔记与标签筛选、跨端离线 JSON 备份合并与 Markdown 笔记导出、阅读对照译本及玫瑰经经文预览。提供 Android APK 与 iOS 未签名 IPA，Android 保持原签名可覆盖升级。',
-    'zh-TW':'新增全部經典跨庫句意檢索、相近經文（同經典／跨經典）、收藏個人筆記與標籤篩選、跨端離線 JSON 備份合併與 Markdown 筆記匯出、閱讀對照譯本及玫瑰經經文預覽。提供 Android APK 與 iOS 未簽名 IPA，Android 保持原簽名可覆蓋升級。'
+    en:'Adds 1,667 modern-Chinese search glosses for eight classics and better all-texts search; the reader keeps your place, continues across books and supports verse selection and coloured highlights. Also new: share images, a passage of the day with a widget, reading plans, reading aloud, themes, look-up from other apps, and optional English meaning search. Android keeps its signing certificate.',
+    'zh-CN':'八部经典新增 1,667 段白话检索释义，改进全部经典搜索；阅读页记住位置、跨卷续读、多选与四色划线；新增经文图片、每日经文与小组件、读经计划、朗读、主题浏览、从其他应用查找，以及可选下载的英文句意搜索。Android 保持原签名，可覆盖升级。',
+    'zh-TW':'八部經典新增 1,667 段白話檢索釋義，改進全部經典搜尋；閱讀頁記住位置、跨卷續讀、多選與四色劃線；新增經文圖片、每日經文與小工具、讀經計劃、朗讀、主題瀏覽、從其他應用程式查找，以及可選下載的英文句意搜尋。Android 保持原簽名，可覆蓋升級。'
   }};
 const armName=`yanjing-${versionName}-arm64-v8a.apk`;
 const armBytes=fs.readFileSync(path.join(root,'dist',armName));

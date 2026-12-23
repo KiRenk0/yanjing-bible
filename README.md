@@ -2,7 +2,9 @@
 
 原生 Android 与 Swift / SwiftUI iOS 应用。输入日常想说的话，找意思相近的真实经文，再读上下文与版本对照。Android 使用官方 **Material 3 Expressive**，iOS 使用 Apple 原生导航、搜索、表单与 Liquid Glass 系统控件。两端支持英语、简体中文与繁体中文界面。
 
-## 开发中（尚未发布）：白话释义、阅读增强、每日经文与英文句意搜索
+## v1.10.0：白话释义、阅读增强、每日经文与英文句意搜索
+
+完整说明见 [Release notes](docs/release-1.10.0.md)。
 
 - **八部经典的白话释义**：大学、中庸、孟子、心经、金刚经、道德经、庄子、法华经共 1,944 段，其中 1,667 段配有现代汉语检索释义（此前只有 53 段），其余是问答过渡、偈颂引导句和咒语。释义由本项目编写，起草使用了 AI 辅助，未经宗教或学术机构审定，只用于辅助查找。
 - **检索质量**：「全部经典」与 iOS 改用和 Android 单经典搜索相同的二次排序；iOS 的新旧约筛选改在取候选之前进行，不再漏结果。另修复 iOS 从 1.7.0 起一直缺少八部经典「日常表达」词组的问题。实测数字见 [检索评估](docs/semantic-search-evaluation.md)。
@@ -151,7 +153,7 @@ python scripts/prepare-semantic.py --corpus quran
 
 ## 安装与搜索
 
-Android 8.0（API 26）及以上。前往 [GitHub Release](https://github.com/KiRenk0/yanjing-bible/releases/latest)：ARM64 手机可选 `yanjing-1.9.0-arm64-v8a.apk`；其他设备或不确定时选 `yanjing-1.9.0.apk` 通用包。iPhone / iPad 请下载 `yanjing-1.9.0-ios-unsigned.ipa` 并按 [侧载说明](ios/README.md) 在本机签名安装。无需登录，所有文本和模型已内置，可离线使用。
+Android 8.0（API 26）及以上。前往 [GitHub Release](https://github.com/KiRenk0/yanjing-bible/releases/latest)：ARM64 手机可选 `yanjing-1.10.0-arm64-v8a.apk`；其他设备或不确定时选 `yanjing-1.10.0.apk` 通用包。iPhone / iPad 请下载 `yanjing-1.10.0-ios-unsigned.ipa` 并按 [侧载说明](ios/README.md) 在本机签名安装。无需登录，所有文本和模型已内置，可离线使用。
 
 搜索栏旁的设置按钮可**多选**搜索模式，至少保留一种，选择会保存在本机。默认同时启用句意搜索和日常表达。
 

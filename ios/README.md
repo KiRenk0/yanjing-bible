@@ -1,6 +1,6 @@
 # 盐筋 / YanJing for iOS
 
-Unreleased: the reader keeps its place inside a chapter, continues into the next book, and offers a long-press menu for selecting verses, coloured highlights, images and reading aloud. New are a passage of the day, home-screen widgets, theme browsing, eleven reading plans, a **Look up in YanJing** action for Shortcuts, and an optional English meaning-search download. Search now uses the same second-stage ranking, fusion rules and testament filtering as Android.
+Version 1.10: the reader keeps its place inside a chapter, continues into the next book, and offers a long-press menu for selecting verses, coloured highlights, images and reading aloud. New are a passage of the day, home-screen widgets, theme browsing, eleven reading plans, a **Look up in YanJing** action for Shortcuts, and an optional English meaning-search download. Search now uses the same second-stage ranking, fusion rules and testament filtering as Android.
 
 The widgets are a separate extension (`org.yanjing.app.widget`). They need no app group, so free personal signing still works, but signing tools count the extension as an additional App ID. If your tool runs out of App IDs, let it remove the extension; the app itself does not depend on it. Because a widget cannot read the app's settings, there is one widget per tradition instead of a shared setting.
 
@@ -25,7 +25,7 @@ The local Swift package uses Microsoft’s ONNX Runtime 1.19.2 Objective-C bindi
 
 ## Install the unsigned IPA without a paid developer membership
 
-Download `yanjing-1.9.0-ios-unsigned.ipa` from the [Release](https://github.com/KiRenk0/yanjing-bible/releases/latest). Import it into [AltStore](https://faq.altstore.io/) or a compatible local signing tool such as Sideloadly, and follow that tool’s own instructions to sign it with your personal free Apple ID. A paid Apple Developer membership is not required for this personal signing flow. Never send signing credentials to this repository.
+Download `yanjing-1.10.0-ios-unsigned.ipa` from the [Release](https://github.com/KiRenk0/yanjing-bible/releases/latest). Import it into [AltStore](https://faq.altstore.io/) or a compatible local signing tool such as Sideloadly, and follow that tool’s own instructions to sign it with your personal free Apple ID. A paid Apple Developer membership is not required for this personal signing flow. Never send signing credentials to this repository.
 
 The attached IPA is an unsigned arm64 device build, not an App Store, TestFlight or enterprise-signed package. It cannot be installed by tapping it. Free provisioning has Apple-imposed expiry and device/app limits; refresh using your signing tool. This project supplies no shared certificate or bypass. The simulator ZIP runs only in an iOS simulator on a Mac.
 
